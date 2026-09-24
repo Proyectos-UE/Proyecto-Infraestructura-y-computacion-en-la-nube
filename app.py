@@ -21,8 +21,23 @@ def health():
     return {"status": "ok"}
 
 
-# ENDPOINT TO GET INJURIES
+# ENDPOINT TO GET INJURIES (WITH OPTIONAL FILTERS)
 
 @app.get("/injuries")
-def get_injuries():
-    return df.to_dict(orient="records")
+def get_injuries(
+    player: str | None = None,
+    club: str | None = None,
+    injury: str | None = None
+):
+    result = df
+
+    if player:
+        result = result[result["player_name"].str.contains(player, case=False, na=False)]
+
+    if club:
+        result = result[result["club"].str.contains(club, case=False, na=False)]
+
+    if injury:
+        result = result[result["Injury"].str.contains(injury, case=False, na=False)]
+
+    return result.to_dict(orient="records")
