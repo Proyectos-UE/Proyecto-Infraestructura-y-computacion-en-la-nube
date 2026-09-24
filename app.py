@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
 from dotenv import load_dotenv
@@ -11,7 +11,16 @@ load_dotenv()
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
+def verify_admin_api_key(
+    api_key: str | None = Header(default=None)
+):
+    if api_key != ADMIN_API_KEY:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API key"
+        )
 
+    return True
 
 # PYDANT MODEL FOR INJURY CREATION
 
