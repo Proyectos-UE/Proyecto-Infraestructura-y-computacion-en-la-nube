@@ -186,6 +186,42 @@ def get_club_stats(club: str):
     }
 
 
+# ENDPOINT TO GET SEASON INJURY STATISTICS BY SEASON
+
+@app.get("/stats/season/{season:path}")
+def get_season_stats(season: str):
+
+    season_injuries = df[
+        df["Season"].astype(str).str.lower() == season.lower()
+    ]
+
+    if season_injuries.empty:
+        raise HTTPException(
+            status_code=404,
+            detail="Season not found"
+        )
+
+    total_days_lost = (
+        season_injuries["Days"]
+        .str.extract(r"(\d+)")
+        .astype(int)
+        .sum()
+    )
+
+    return {
+        "season": season_injuries.iloc[0]["Season"],
+        "total_injuries": len(season_injuries),
+        "total_days_lost": int(total_days_lost),
+        "total_games_missed": int(season_injuries["Games missed"].sum())
+    }
+
+
+# ENDPOINT TO GET UNIQUE SEASONS ( Only to see how seasons are represented in the dataset )
+#ENDPOINT TEMPORAL <--------------
+@app.get("/seasons")
+def get_seasons():
+    return df["Season"].unique().tolist()
+
 # ENDPOINT TO GET INJURY BY ID
 
 @app.get("/injuries/{id}")
