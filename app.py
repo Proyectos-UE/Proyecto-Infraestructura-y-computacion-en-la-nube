@@ -61,10 +61,13 @@ app = FastAPI(
 )
 
 
-# DATAFRAME FROM CSV FILE
+# DATAFRAME FROM CSV FILE (WITH ID COLUMN ADDED IF NOT PRESENT)
 
 df = pd.read_csv("data/dataset_injuries.csv")
 
+if "id" not in df.columns:
+    df.insert(0, "id", range(1, len(df) + 1))
+    df.to_csv("data/dataset_injuries.csv", index=False)
 
 # ENDPOINT TO CHECK HEALTH OF THE API
 
@@ -99,10 +102,12 @@ def get_injuries(
 
 @app.get("/injuries/{id}")
 def get_injury(id: int):
-    if id >= len(df):
+    result = df[df["id"] == id]
+
+    if result.empty:
         raise HTTPException(status_code=404, detail="Injury not found")
 
-    return df.iloc[id].to_dict()
+    return result.iloc[0].to_dict()
 
 
 # ENDPOINT TO CREATE A NEW INJURY
@@ -111,11 +116,15 @@ def get_injury(id: int):
 def create_injury(injury: InjuryCreate):
     global df
 
-    df.loc[len(df)] = injury.model_dump(by_alias=True)
+    new_id = df["id"].max() + 1
+
+    new_injury = injury.model_dump(by_alias=True)
+    new_injury["id"] = new_id
+
+    df.loc[len(df)] = new_injury
     df.to_csv("data/dataset_injuries.csv", index=False)
 
-    return injury
-
+    return new_injury
 
 # ENDPOINT TO UPDATE AN EXISTING INJURY
 
@@ -123,8 +132,12 @@ def create_injury(injury: InjuryCreate):
 def update_injury(id: int, injury: InjuryUpdate):
     global df
 
-    if id >= len(df):
+    result = df[df["id"] == id]
+
+    if result.empty:
         raise HTTPException(status_code=404, detail="Injury not found")
+
+    index = result.index[0]
 
     updates = injury.model_dump(
         by_alias=True,
@@ -132,11 +145,11 @@ def update_injury(id: int, injury: InjuryUpdate):
     )
 
     for column, value in updates.items():
-        df.loc[id, column] = value
+        df.loc[index, column] = value
 
     df.to_csv("data/dataset_injuries.csv", index=False)
 
-    return df.iloc[id].to_dict()
+    return df.loc[index].to_dict()
 
 
 # ENDPOINT TO DELETE AN INJURY
@@ -145,12 +158,16 @@ def update_injury(id: int, injury: InjuryUpdate):
 def delete_injury(id: int):
     global df
 
-    if id >= len(df):
+    result = df[df["id"] == id]
+
+    if result.empty:
         raise HTTPException(status_code=404, detail="Injury not found")
 
-    deleted = df.iloc[id].to_dict()
+    index = result.index[0]
 
-    df = df.drop(index=id).reset_index(drop=True)
+    deleted = df.loc[index].to_dict()
+
+    df = df.drop(index=index).reset_index(drop=True)
     df.to_csv("data/dataset_injuries.csv", index=False)
 
     return deleted
