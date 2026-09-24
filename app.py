@@ -25,6 +25,33 @@ class InjuryCreate(BaseModel):
     league: str = Field(min_length=1)
 
 
+# PYDANT MODEL FOR INJURY UPDATE
+
+class InjuryUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True
+    )
+
+    Season: str | None = Field(default=None, min_length=1)
+    Injury: str | None = Field(default=None, min_length=1)
+    Days: int | None = Field(default=None, ge=0)
+    Games_missed: int | None = Field(
+        default=None,
+        alias="Games missed",
+        ge=0
+    )
+    injury_from_parsed: str | None = None
+    injury_until_parsed: str | None = None
+    player_name: str | None = Field(default=None, min_length=1)
+    player_age: int | None = Field(default=None, ge=0)
+    player_position: str | None = Field(default=None, min_length=1)
+    club: str | None = Field(default=None, min_length=1)
+    league: str | None = Field(default=None, min_length=1)
+
+
 
 # API INSTANCE
 
@@ -93,15 +120,19 @@ def create_injury(injury: InjuryCreate):
 # ENDPOINT TO UPDATE AN EXISTING INJURY
 
 @app.put("/injuries/{id}")
-def update_injury(id: int, injury: dict):
+def update_injury(id: int, injury: InjuryUpdate):
     global df
 
     if id >= len(df):
         raise HTTPException(status_code=404, detail="Injury not found")
 
-    for column, value in injury.items():
-        if column in df.columns:
-            df.loc[id, column] = value
+    updates = injury.model_dump(
+        by_alias=True,
+        exclude_none=True
+    )
+
+    for column, value in updates.items():
+        df.loc[id, column] = value
 
     df.to_csv("data/dataset_injuries.csv", index=False)
 
