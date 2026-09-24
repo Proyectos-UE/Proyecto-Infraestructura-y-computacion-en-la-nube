@@ -216,6 +216,25 @@ def get_season_stats(season: str):
     }
 
 
+# ENDPOINT TO GET TOP 10 MOST COMMON INJURIES
+
+@app.get("/stats/injuries/top")
+def get_top_injuries():
+
+    top_injuries = (
+        df["Injury"]
+        .value_counts()
+        .head(10)
+    )
+
+    return [
+        {
+            "injury": injury,
+            "count": int(count)
+        }
+        for injury, count in top_injuries.items()
+    ]
+
 # ENDPOINT TO GET UNIQUE SEASONS ( Only to see how seasons are represented in the dataset )
 #ENDPOINT TEMPORAL <--------------
 @app.get("/seasons")
