@@ -127,6 +127,36 @@ def get_stats():
         "most_common_injury": most_common_injury
     }
 
+# ENDPOINT TO GET PLAYER INJURY STATISTICS BY PLAYER NAME
+
+@app.get("/stats/player/{player_name}")
+def get_player_stats(player_name: str):
+
+    player_injuries = df[
+        df["player_name"].str.lower() == player_name.lower()
+    ]
+
+    if player_injuries.empty:
+        raise HTTPException(
+            status_code=404,
+            detail="Player not found"
+        )
+
+    total_days_lost = (
+        player_injuries["Days"]
+        .str.extract(r"(\d+)")
+        .astype(int)
+        .sum()
+    )
+
+    return {
+        "player": player_injuries.iloc[0]["player_name"],
+        "total_injuries": len(player_injuries),
+        "total_days_lost": int(total_days_lost),
+        "total_games_missed": int(player_injuries["Games missed"].sum())
+    }
+
+
 # ENDPOINT TO GET INJURY BY ID
 
 @app.get("/injuries/{id}")
