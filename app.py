@@ -118,10 +118,13 @@ def get_stats():
         .sum()
     )
 
+    most_common_injury = df["Injury"].value_counts().idxmax()
+
     return {
         "total_injuries": len(df),
         "total_days_lost": int(total_days_lost),
-        "total_games_missed": int(df["Games missed"].sum())
+        "total_games_missed": int(df["Games missed"].sum()),
+        "most_common_injury": most_common_injury
     }
 
 # ENDPOINT TO GET INJURY BY ID
