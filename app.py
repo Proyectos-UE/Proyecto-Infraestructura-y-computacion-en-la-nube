@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
 
@@ -83,8 +83,8 @@ def get_injuries(
     player: str | None = None,
     club: str | None = None,
     injury: str | None = None,
-    page: int = 1,
-    limit: int = 20
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100)
 ):
     result = df
 
