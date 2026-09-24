@@ -60,3 +60,19 @@ def create_injury(injury: dict):
     df.loc[len(df)] = injury
 
     return injury
+
+
+# ENDPOINT TO UPDATE AN EXISTING INJURY
+
+@app.put("/injuries/{id}")
+def update_injury(id: int, injury: dict):
+    global df
+
+    if id >= len(df):
+        raise HTTPException(status_code=404, detail="Injury not found")
+
+    for column, value in injury.items():
+        if column in df.columns:
+            df.loc[id, column] = value
+
+    return df.iloc[id].to_dict()
