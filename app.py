@@ -104,6 +104,25 @@ def get_injuries(
 
     return result.to_dict(orient="records")
 
+# ENDPOINT TO GET GENERAL INJURY STATISTICS
+
+# ENDPOINT TO GET GENERAL INJURY STATISTICS
+
+@app.get("/stats")
+def get_stats():
+
+    total_days_lost = (
+        df["Days"]
+        .str.extract(r"(\d+)")
+        .astype(int)
+        .sum()
+    )
+
+    return {
+        "total_injuries": len(df),
+        "total_days_lost": int(total_days_lost),
+        "total_games_missed": int(df["Games missed"].sum())
+    }
 
 # ENDPOINT TO GET INJURY BY ID
 
