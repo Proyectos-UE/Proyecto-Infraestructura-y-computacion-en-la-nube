@@ -76,3 +76,20 @@ def update_injury(id: int, injury: dict):
             df.loc[id, column] = value
 
     return df.iloc[id].to_dict()
+
+
+# ENDPOINT TO DELETE AN INJURY
+
+
+@app.delete("/injuries/{id}")
+def delete_injury(id: int):
+    global df
+
+    if id >= len(df):
+        raise HTTPException(status_code=404, detail="Injury not found")
+
+    deleted = df.iloc[id].to_dict()
+
+    df = df.drop(index=id).reset_index(drop=True)
+
+    return deleted
