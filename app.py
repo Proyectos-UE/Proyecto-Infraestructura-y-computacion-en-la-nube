@@ -156,6 +156,35 @@ def get_player_stats(player_name: str):
         "total_games_missed": int(player_injuries["Games missed"].sum())
     }
 
+# ENDPOINT TO GET CLUB INJURY STATISTICS BY CLUB NAME
+
+@app.get("/stats/club/{club}")
+def get_club_stats(club: str):
+
+    club_injuries = df[
+        df["club"].str.lower() == club.lower()
+    ]
+
+    if club_injuries.empty:
+        raise HTTPException(
+            status_code=404,
+            detail="Club not found"
+        )
+
+    total_days_lost = (
+        club_injuries["Days"]
+        .str.extract(r"(\d+)")
+        .astype(int)
+        .sum()
+    )
+
+    return {
+        "club": club_injuries.iloc[0]["club"],
+        "total_injuries": len(club_injuries),
+        "total_days_lost": int(total_days_lost),
+        "total_games_missed": int(club_injuries["Games missed"].sum())
+    }
+
 
 # ENDPOINT TO GET INJURY BY ID
 
