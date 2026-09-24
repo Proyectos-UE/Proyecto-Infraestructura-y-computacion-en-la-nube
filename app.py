@@ -42,6 +42,7 @@ def get_injuries(
 
     return result.to_dict(orient="records")
 
+
 # ENDPOINT TO GET INJURY BY ID
 
 @app.get("/injuries/{id}")
@@ -51,6 +52,7 @@ def get_injury(id: int):
 
     return df.iloc[id].to_dict()
 
+
 # ENDPOINT TO CREATE A NEW INJURY
 
 @app.post("/injuries")
@@ -58,6 +60,7 @@ def create_injury(injury: dict):
     global df
 
     df.loc[len(df)] = injury
+    df.to_csv("data/dataset_injuries.csv", index=False)
 
     return injury
 
@@ -75,11 +78,12 @@ def update_injury(id: int, injury: dict):
         if column in df.columns:
             df.loc[id, column] = value
 
+    df.to_csv("data/dataset_injuries.csv", index=False)
+
     return df.iloc[id].to_dict()
 
 
 # ENDPOINT TO DELETE AN INJURY
-
 
 @app.delete("/injuries/{id}")
 def delete_injury(id: int):
@@ -91,5 +95,6 @@ def delete_injury(id: int):
     deleted = df.iloc[id].to_dict()
 
     df = df.drop(index=id).reset_index(drop=True)
+    df.to_csv("data/dataset_injuries.csv", index=False)
 
     return deleted
