@@ -1,5 +1,30 @@
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
+
+
+# PYDANT MODEL FOR INJURY CREATION
+
+class InjuryCreate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True
+    )
+
+    Season: str = Field(min_length=1)
+    Injury: str = Field(min_length=1)
+    Days: int = Field(ge=0)
+    Games_missed: int = Field(alias="Games missed", ge=0)
+    injury_from_parsed: str
+    injury_until_parsed: str
+    player_name: str = Field(min_length=1)
+    player_age: int = Field(ge=0)
+    player_position: str = Field(min_length=1)
+    club: str = Field(min_length=1)
+    league: str = Field(min_length=1)
+
+
 
 # API INSTANCE
 
@@ -56,10 +81,10 @@ def get_injury(id: int):
 # ENDPOINT TO CREATE A NEW INJURY
 
 @app.post("/injuries")
-def create_injury(injury: dict):
+def create_injury(injury: InjuryCreate):
     global df
 
-    df.loc[len(df)] = injury
+    df.loc[len(df)] = injury.model_dump(by_alias=True)
     df.to_csv("data/dataset_injuries.csv", index=False)
 
     return injury
