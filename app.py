@@ -76,13 +76,15 @@ def health():
     return {"status": "ok"}
 
 
-# ENDPOINT TO GET INJURIES (WITH OPTIONAL FILTERS)
+# ENDPOINT TO GET INJURIES (WITH OPTIONAL FILTERS) LIMITED TO 20 RESULTS PER PAGE
 
 @app.get("/injuries")
 def get_injuries(
     player: str | None = None,
     club: str | None = None,
-    injury: str | None = None
+    injury: str | None = None,
+    page: int = 1,
+    limit: int = 20
 ):
     result = df
 
@@ -94,6 +96,11 @@ def get_injuries(
 
     if injury:
         result = result[result["Injury"].str.contains(injury, case=False, na=False)]
+
+    start = (page - 1) * limit
+    end = start + limit
+
+    result = result.iloc[start:end]
 
     return result.to_dict(orient="records")
 
