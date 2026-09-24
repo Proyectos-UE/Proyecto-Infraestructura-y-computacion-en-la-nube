@@ -50,3 +50,13 @@ def get_injury(id: int):
         raise HTTPException(status_code=404, detail="Injury not found")
 
     return df.iloc[id].to_dict()
+
+# ENDPOINT TO CREATE A NEW INJURY
+
+@app.post("/injuries")
+def create_injury(injury: dict):
+    global df
+
+    df.loc[len(df)] = injury
+
+    return injury
