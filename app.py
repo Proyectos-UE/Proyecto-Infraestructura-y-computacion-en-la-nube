@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 import pandas as pd
 
 # API INSTANCE
@@ -41,3 +41,12 @@ def get_injuries(
         result = result[result["Injury"].str.contains(injury, case=False, na=False)]
 
     return result.to_dict(orient="records")
+
+# ENDPOINT TO GET INJURY BY ID
+
+@app.get("/injuries/{id}")
+def get_injury(id: int):
+    if id >= len(df):
+        raise HTTPException(status_code=404, detail="Injury not found")
+
+    return df.iloc[id].to_dict()
