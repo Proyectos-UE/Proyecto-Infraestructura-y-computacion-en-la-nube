@@ -11,6 +11,7 @@ load_dotenv()
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
+
 def verify_admin_api_key(
     api_key: str | None = Header(default=None)
 ):
@@ -22,7 +23,8 @@ def verify_admin_api_key(
 
     return True
 
-# PYDANT MODEL FOR INJURY CREATION
+
+# PYDANTIC MODEL FOR INJURY CREATION
 
 class InjuryCreate(BaseModel):
     model_config = ConfigDict(
@@ -44,7 +46,7 @@ class InjuryCreate(BaseModel):
     league: str = Field(min_length=1)
 
 
-# PYDANT MODEL FOR INJURY UPDATE
+# PYDANTIC MODEL FOR INJURY UPDATE
 
 class InjuryUpdate(BaseModel):
 
@@ -71,7 +73,6 @@ class InjuryUpdate(BaseModel):
     league: str | None = Field(default=None, min_length=1)
 
 
-
 # API INSTANCE
 
 app = FastAPI(
@@ -80,13 +81,15 @@ app = FastAPI(
 )
 
 
-# DATAFRAME FROM CSV FILE (WITH ID COLUMN ADDED IF NOT PRESENT)
+# DATAFRAME FROM CSV FILE
+# ADD ID COLUMN IF IT DOES NOT EXIST
 
 df = pd.read_csv("data/dataset_injuries.csv")
 
 if "id" not in df.columns:
     df.insert(0, "id", range(1, len(df) + 1))
     df.to_csv("data/dataset_injuries.csv", index=False)
+
 
 # ENDPOINT TO CHECK HEALTH OF THE API
 
@@ -95,7 +98,8 @@ def health():
     return {"status": "ok"}
 
 
-# ENDPOINT TO GET INJURIES (WITH OPTIONAL FILTERS) LIMITED TO 20 RESULTS PER PAGE
+# ENDPOINT TO GET INJURIES
+# WITH OPTIONAL FILTERS AND PAGINATION
 
 @app.get("/injuries")
 def get_injuries(
@@ -108,13 +112,31 @@ def get_injuries(
     result = df
 
     if player:
-        result = result[result["player_name"].str.contains(player, case=False, na=False)]
+        result = result[
+            result["player_name"].str.contains(
+                player,
+                case=False,
+                na=False
+            )
+        ]
 
     if club:
-        result = result[result["club"].str.contains(club, case=False, na=False)]
+        result = result[
+            result["club"].str.contains(
+                club,
+                case=False,
+                na=False
+            )
+        ]
 
     if injury:
-        result = result[result["Injury"].str.contains(injury, case=False, na=False)]
+        result = result[
+            result["Injury"].str.contains(
+                injury,
+                case=False,
+                na=False
+            )
+        ]
 
     start = (page - 1) * limit
     end = start + limit
@@ -123,7 +145,6 @@ def get_injuries(
 
     return result.to_dict(orient="records")
 
-# ENDPOINT TO GET GENERAL INJURY STATISTICS
 
 # ENDPOINT TO GET GENERAL INJURY STATISTICS
 
@@ -146,7 +167,8 @@ def get_stats():
         "most_common_injury": most_common_injury
     }
 
-# ENDPOINT TO GET PLAYER INJURY STATISTICS BY PLAYER NAME
+
+# ENDPOINT TO GET PLAYER INJURY STATISTICS
 
 @app.get("/stats/player/{player_name}")
 def get_player_stats(player_name: str):
@@ -172,10 +194,13 @@ def get_player_stats(player_name: str):
         "player": player_injuries.iloc[0]["player_name"],
         "total_injuries": len(player_injuries),
         "total_days_lost": int(total_days_lost),
-        "total_games_missed": int(player_injuries["Games missed"].sum())
+        "total_games_missed": int(
+            player_injuries["Games missed"].sum()
+        )
     }
 
-# ENDPOINT TO GET CLUB INJURY STATISTICS BY CLUB NAME
+
+# ENDPOINT TO GET CLUB INJURY STATISTICS
 
 @app.get("/stats/club/{club}")
 def get_club_stats(club: str):
@@ -201,11 +226,13 @@ def get_club_stats(club: str):
         "club": club_injuries.iloc[0]["club"],
         "total_injuries": len(club_injuries),
         "total_days_lost": int(total_days_lost),
-        "total_games_missed": int(club_injuries["Games missed"].sum())
+        "total_games_missed": int(
+            club_injuries["Games missed"].sum()
+        )
     }
 
 
-# ENDPOINT TO GET SEASON INJURY STATISTICS BY SEASON
+# ENDPOINT TO GET SEASON INJURY STATISTICS
 
 @app.get("/stats/season/{season:path}")
 def get_season_stats(season: str):
@@ -231,7 +258,9 @@ def get_season_stats(season: str):
         "season": season_injuries.iloc[0]["Season"],
         "total_injuries": len(season_injuries),
         "total_days_lost": int(total_days_lost),
-        "total_games_missed": int(season_injuries["Games missed"].sum())
+        "total_games_missed": int(
+            season_injuries["Games missed"].sum()
+        )
     }
 
 
@@ -254,28 +283,31 @@ def get_top_injuries():
         for injury, count in top_injuries.items()
     ]
 
-# ENDPOINT TO GET UNIQUE SEASONS ( Only to see how seasons are represented in the dataset )
-#ENDPOINT TEMPORAL <--------------
-@app.get("/seasons")
-def get_seasons():
-    return df["Season"].unique().tolist()
 
 # ENDPOINT TO GET INJURY BY ID
 
 @app.get("/injuries/{id}")
 def get_injury(id: int):
+
     result = df[df["id"] == id]
 
     if result.empty:
-        raise HTTPException(status_code=404, detail="Injury not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Injury not found"
+        )
 
     return result.iloc[0].to_dict()
 
 
 # ENDPOINT TO CREATE A NEW INJURY
+# ADMIN ONLY
 
 @app.post("/injuries")
-def create_injury(injury: InjuryCreate):
+def create_injury(
+    injury: InjuryCreate,
+    authenticated: bool = Depends(verify_admin_api_key)
+):
     global df
 
     new_id = df["id"].max() + 1
@@ -284,20 +316,33 @@ def create_injury(injury: InjuryCreate):
     new_injury["id"] = new_id
 
     df.loc[len(df)] = new_injury
-    df.to_csv("data/dataset_injuries.csv", index=False)
+
+    df.to_csv(
+        "data/dataset_injuries.csv",
+        index=False
+    )
 
     return new_injury
 
+
 # ENDPOINT TO UPDATE AN EXISTING INJURY
+# ADMIN ONLY
 
 @app.put("/injuries/{id}")
-def update_injury(id: int, injury: InjuryUpdate):
+def update_injury(
+    id: int,
+    injury: InjuryUpdate,
+    authenticated: bool = Depends(verify_admin_api_key)
+):
     global df
 
     result = df[df["id"] == id]
 
     if result.empty:
-        raise HTTPException(status_code=404, detail="Injury not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Injury not found"
+        )
 
     index = result.index[0]
 
@@ -309,27 +354,41 @@ def update_injury(id: int, injury: InjuryUpdate):
     for column, value in updates.items():
         df.loc[index, column] = value
 
-    df.to_csv("data/dataset_injuries.csv", index=False)
+    df.to_csv(
+        "data/dataset_injuries.csv",
+        index=False
+    )
 
     return df.loc[index].to_dict()
 
 
 # ENDPOINT TO DELETE AN INJURY
+# ADMIN ONLY
 
 @app.delete("/injuries/{id}")
-def delete_injury(id: int):
+def delete_injury(
+    id: int,
+    authenticated: bool = Depends(verify_admin_api_key)
+):
     global df
 
     result = df[df["id"] == id]
 
     if result.empty:
-        raise HTTPException(status_code=404, detail="Injury not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Injury not found"
+        )
 
     index = result.index[0]
 
     deleted = df.loc[index].to_dict()
 
     df = df.drop(index=index).reset_index(drop=True)
-    df.to_csv("data/dataset_injuries.csv", index=False)
+
+    df.to_csv(
+        "data/dataset_injuries.csv",
+        index=False
+    )
 
     return deleted
