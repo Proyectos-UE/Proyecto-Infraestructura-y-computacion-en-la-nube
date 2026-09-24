@@ -1,6 +1,16 @@
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
+from dotenv import load_dotenv
+import os
+
+
+# LOAD ENVIRONMENT VARIABLES (API KEY FOR ADMIN OPERATIONS)
+
+load_dotenv()
+
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
+
 
 
 # PYDANT MODEL FOR INJURY CREATION
