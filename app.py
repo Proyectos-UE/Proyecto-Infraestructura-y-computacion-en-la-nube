@@ -1,21 +1,40 @@
-from fastapi import FastAPI, HTTPException, Query, Depends, Header
+from fastapi import FastAPI, HTTPException, Query, Depends
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
 from dotenv import load_dotenv
 import os
+import secrets
 
 
-# LOAD ENVIRONMENT VARIABLES (API KEY FOR ADMIN OPERATIONS)
+# LOAD ENVIRONMENT VARIABLES
 
 load_dotenv()
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
 
+# API KEY AUTHENTICATION
+
+api_key_header = APIKeyHeader(
+    name="api-key",
+    auto_error=False
+)
+
+
 def verify_admin_api_key(
-    api_key: str | None = Header(default=None)
+    api_key: str | None = Depends(api_key_header)
 ):
-    if api_key != ADMIN_API_KEY:
+    if not api_key or not ADMIN_API_KEY:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API key"
+        )
+
+    if not secrets.compare_digest(
+        api_key,
+        ADMIN_API_KEY
+    ):
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing API key"
@@ -170,6 +189,7 @@ def get_injuries(
     result = result.iloc[start:end]
 
     return result.to_dict(orient="records")
+
 
 # ENDPOINT TO GET GENERAL INJURY STATISTICS
 
@@ -335,7 +355,7 @@ def create_injury(
 ):
     global df
 
-    new_id = df["id"].max() + 1
+    new_id = int(df["id"].max()) + 1
 
     new_injury = injury.model_dump(by_alias=True)
     new_injury["id"] = new_id
