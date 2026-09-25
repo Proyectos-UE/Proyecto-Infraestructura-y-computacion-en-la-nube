@@ -106,6 +106,9 @@ def get_injuries(
     player: str | None = None,
     club: str | None = None,
     injury: str | None = None,
+    season: str | None = None,
+    league: str | None = None,
+    position: str | None = None,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100)
 ):
@@ -138,13 +141,35 @@ def get_injuries(
             )
         ]
 
+    if season:
+        result = result[
+            result["Season"].astype(str).str.lower() == season.lower()
+        ]
+
+    if league:
+        result = result[
+            result["league"].str.contains(
+                league,
+                case=False,
+                na=False
+            )
+        ]
+
+    if position:
+        result = result[
+            result["player_position"].str.contains(
+                position,
+                case=False,
+                na=False
+            )
+        ]
+
     start = (page - 1) * limit
     end = start + limit
 
     result = result.iloc[start:end]
 
     return result.to_dict(orient="records")
-
 
 # ENDPOINT TO GET GENERAL INJURY STATISTICS
 
