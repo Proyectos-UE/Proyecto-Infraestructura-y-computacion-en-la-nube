@@ -55,7 +55,10 @@ class InjuryCreate(BaseModel):
     Season: str = Field(min_length=1)
     Injury: str = Field(min_length=1)
     Days: int = Field(ge=0)
-    Games_missed: int = Field(alias="Games missed", ge=0)
+    Games_missed: int = Field(
+        alias="Games missed",
+        ge=0
+    )
     injury_from_parsed: str
     injury_until_parsed: str
     player_name: str = Field(min_length=1)
@@ -68,16 +71,24 @@ class InjuryCreate(BaseModel):
 # PYDANTIC MODEL FOR INJURY UPDATE
 
 class InjuryUpdate(BaseModel):
-
     model_config = ConfigDict(
         extra="forbid",
         str_strip_whitespace=True,
         populate_by_name=True
     )
 
-    Season: str | None = Field(default=None, min_length=1)
-    Injury: str | None = Field(default=None, min_length=1)
-    Days: int | None = Field(default=None, ge=0)
+    Season: str | None = Field(
+        default=None,
+        min_length=1
+    )
+    Injury: str | None = Field(
+        default=None,
+        min_length=1
+    )
+    Days: int | None = Field(
+        default=None,
+        ge=0
+    )
     Games_missed: int | None = Field(
         default=None,
         alias="Games missed",
@@ -85,22 +96,35 @@ class InjuryUpdate(BaseModel):
     )
     injury_from_parsed: str | None = None
     injury_until_parsed: str | None = None
-    player_name: str | None = Field(default=None, min_length=1)
-    player_age: int | None = Field(default=None, ge=0)
-    player_position: str | None = Field(default=None, min_length=1)
-    club: str | None = Field(default=None, min_length=1)
-    league: str | None = Field(default=None, min_length=1)
+    player_name: str | None = Field(
+        default=None,
+        min_length=1
+    )
+    player_age: int | None = Field(
+        default=None,
+        ge=0
+    )
+    player_position: str | None = Field(
+        default=None,
+        min_length=1
+    )
+    club: str | None = Field(
+        default=None,
+        min_length=1
+    )
+    league: str | None = Field(
+        default=None,
+        min_length=1
+    )
 
 
-# PYDANTIC MODELS FOR OUTPUT (NUEVO)
+# PYDANTIC MODELS FOR API OUTPUT
 
 class InjuryRead(InjuryCreate):
-    """Modelo de salida público de la lesión que incluye el ID"""
     id: int
 
 
 class InjuryPage(BaseModel):
-    """Modelo de contrato para la página acotada"""
     items: list[InjuryRead]
     total: int
     limit: int
@@ -115,17 +139,70 @@ app = FastAPI(
 )
 
 
-# DATAFRAME FROM CSV FILE
-# ADD ID COLUMN IF IT DOES NOT EXIST
+# LOAD DATASET
 
 df = pd.read_csv("data/dataset_injuries.csv")
 
+
+# ADD ID COLUMN IF IT DOES NOT EXIST
+
 if "id" not in df.columns:
-    df.insert(0, "id", range(1, len(df) + 1))
-    df.to_csv("data/dataset_injuries.csv", index=False)
+    df.insert(
+        0,
+        "id",
+        range(1, len(df) + 1)
+    )
 
 
-# ENDPOINT TO CHECK HEALTH OF THE API
+# NORMALIZE DATA TYPES
+
+df["id"] = pd.to_numeric(
+    df["id"],
+    errors="coerce"
+).fillna(0).astype(int)
+
+df["Days"] = pd.to_numeric(
+    df["Days"].astype(str).str.extract(r"(\d+)")[0],
+    errors="coerce"
+).fillna(0).astype(int)
+
+df["Games missed"] = pd.to_numeric(
+    df["Games missed"],
+    errors="coerce"
+).fillna(0).astype(int)
+
+df["player_age"] = pd.to_numeric(
+    df["player_age"],
+    errors="coerce"
+).fillna(0).astype(int)
+
+
+# FILL MISSING STRING VALUES
+
+string_columns = [
+    "Season",
+    "Injury",
+    "injury_from_parsed",
+    "injury_until_parsed",
+    "player_name",
+    "player_position",
+    "club",
+    "league"
+]
+
+for column in string_columns:
+    df[column] = df[column].fillna("").astype(str)
+
+
+# SAVE NORMALIZED DATASET
+
+df.to_csv(
+    "data/dataset_injuries.csv",
+    index=False
+)
+
+
+# ENDPOINT TO CHECK API STATUS
 
 @app.get("/health")
 def health():
@@ -133,9 +210,11 @@ def health():
 
 
 # ENDPOINT TO GET INJURIES
-# WITH OPTIONAL FILTERS AND PAGINATION
 
-@app.get("/injuries", response_model=InjuryPage)
+@app.get(
+    "/injuries",
+    response_model=InjuryPage
+)
 def get_injuries(
     player: str | None = None,
     club: str | None = None,
@@ -143,8 +222,15 @@ def get_injuries(
     season: str | None = None,
     league: str | None = None,
     position: str | None = None,
-    offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=100)
+    offset: int = Query(
+        default=0,
+        ge=0
+    ),
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100
+    )
 ):
     result = df
 
@@ -177,7 +263,7 @@ def get_injuries(
 
     if season:
         result = result[
-            result["Season"].astype(str).str.lower() == season.lower()
+            result["Season"].str.lower() == season.lower()
         ]
 
     if league:
@@ -198,17 +284,30 @@ def get_injuries(
             )
         ]
 
-    # Calcular el total de coincidencias ANTES de paginar
-    total_coincidencias = len(result)
-    
-    # Ordenación estable por ID
-    result = result.sort_values(by="id")
+    # CALCULATE TOTAL RESULTS BEFORE PAGINATION
 
-    # Aplicar Paginación (offset y limit)
-    result_paginado = result.iloc[offset:offset + limit]
+    total_coincidencias = len(result)
+
+    # SORT RESULTS BY ID
+
+    result = result.sort_values(
+        by="id"
+    )
+
+    # APPLY PAGINATION
+
+    result_paginado = result.iloc[
+        offset:offset + limit
+    ]
+
+    # CONVERT RESULTS TO API RESPONSE FORMAT
+
+    items = result_paginado.to_dict(
+        orient="records"
+    )
 
     return {
-        "items": result_paginado.to_dict(orient="records"),
+        "items": items,
         "total": total_coincidencias,
         "limit": limit,
         "offset": offset
@@ -220,21 +319,22 @@ def get_injuries(
 @app.get("/stats")
 def get_stats():
 
-    total_days_lost = (
-        df["Days"]
-        .str.extract(r"(\d+)")
-        .astype(float)
-        .fillna(0)
-        .astype(int)
-        .sum()
-    )[0]
+    total_days_lost = int(
+        df["Days"].sum()
+    )
 
-    most_common_injury = df["Injury"].value_counts().idxmax()
+    most_common_injury = (
+        df["Injury"]
+        .value_counts()
+        .idxmax()
+    )
 
     return {
         "total_injuries": len(df),
-        "total_days_lost": int(total_days_lost),
-        "total_games_missed": int(df["Games missed"].sum()),
+        "total_days_lost": total_days_lost,
+        "total_games_missed": int(
+            df["Games missed"].sum()
+        ),
         "most_common_injury": most_common_injury
     }
 
@@ -254,19 +354,12 @@ def get_player_stats(player_name: str):
             detail="Player not found"
         )
 
-    total_days_lost = (
-        player_injuries["Days"]
-        .str.extract(r"(\d+)")
-        .astype(float)
-        .fillna(0)
-        .astype(int)
-        .sum()
-    )[0]
-
     return {
         "player": player_injuries.iloc[0]["player_name"],
         "total_injuries": len(player_injuries),
-        "total_days_lost": int(total_days_lost),
+        "total_days_lost": int(
+            player_injuries["Days"].sum()
+        ),
         "total_games_missed": int(
             player_injuries["Games missed"].sum()
         )
@@ -288,19 +381,12 @@ def get_club_stats(club: str):
             detail="Club not found"
         )
 
-    total_days_lost = (
-        club_injuries["Days"]
-        .str.extract(r"(\d+)")
-        .astype(float)
-        .fillna(0)
-        .astype(int)
-        .sum()
-    )[0]
-
     return {
         "club": club_injuries.iloc[0]["club"],
         "total_injuries": len(club_injuries),
-        "total_days_lost": int(total_days_lost),
+        "total_days_lost": int(
+            club_injuries["Days"].sum()
+        ),
         "total_games_missed": int(
             club_injuries["Games missed"].sum()
         )
@@ -313,7 +399,7 @@ def get_club_stats(club: str):
 def get_season_stats(season: str):
 
     season_injuries = df[
-        df["Season"].astype(str).str.lower() == season.lower()
+        df["Season"].str.lower() == season.lower()
     ]
 
     if season_injuries.empty:
@@ -322,19 +408,12 @@ def get_season_stats(season: str):
             detail="Season not found"
         )
 
-    total_days_lost = (
-        season_injuries["Days"]
-        .str.extract(r"(\d+)")
-        .astype(float)
-        .fillna(0)
-        .astype(int)
-        .sum()
-    )[0]
-
     return {
         "season": season_injuries.iloc[0]["Season"],
         "total_injuries": len(season_injuries),
-        "total_days_lost": int(total_days_lost),
+        "total_days_lost": int(
+            season_injuries["Days"].sum()
+        ),
         "total_games_missed": int(
             season_injuries["Games missed"].sum()
         )
@@ -363,10 +442,15 @@ def get_top_injuries():
 
 # ENDPOINT TO GET INJURY BY ID
 
-@app.get("/injuries/{id}", response_model=InjuryRead)
+@app.get(
+    "/injuries/{id}",
+    response_model=InjuryRead
+)
 def get_injury(id: int):
 
-    result = df[df["id"] == id]
+    result = df[
+        df["id"] == id
+    ]
 
     if result.empty:
         raise HTTPException(
@@ -378,21 +462,33 @@ def get_injury(id: int):
 
 
 # ENDPOINT TO CREATE A NEW INJURY
-# ADMIN ONLY
 
-@app.post("/injuries", status_code=201, response_model=InjuryRead)
+@app.post(
+    "/injuries",
+    status_code=201,
+    response_model=InjuryRead
+)
 def create_injury(
     injury: InjuryCreate,
-    authenticated: bool = Depends(verify_admin_api_key)
+    authenticated: bool = Depends(
+        verify_admin_api_key
+    )
 ):
     global df
 
-    new_id = int(df["id"].max()) + 1
+    new_id = int(
+        df["id"].max()
+    ) + 1
 
-    new_injury = injury.model_dump(by_alias=True)
+    new_injury = injury.model_dump(
+        by_alias=True
+    )
+
     new_injury["id"] = new_id
 
-    df.loc[len(df)] = new_injury
+    df.loc[
+        len(df)
+    ] = new_injury
 
     df.to_csv(
         "data/dataset_injuries.csv",
@@ -403,17 +499,23 @@ def create_injury(
 
 
 # ENDPOINT TO UPDATE AN EXISTING INJURY
-# ADMIN ONLY
 
-@app.put("/injuries/{id}", response_model=InjuryRead)
+@app.put(
+    "/injuries/{id}",
+    response_model=InjuryRead
+)
 def update_injury(
     id: int,
     injury: InjuryUpdate,
-    authenticated: bool = Depends(verify_admin_api_key)
+    authenticated: bool = Depends(
+        verify_admin_api_key
+    )
 ):
     global df
 
-    result = df[df["id"] == id]
+    result = df[
+        df["id"] == id
+    ]
 
     if result.empty:
         raise HTTPException(
@@ -440,16 +542,22 @@ def update_injury(
 
 
 # ENDPOINT TO DELETE AN INJURY
-# ADMIN ONLY
 
-@app.delete("/injuries/{id}", status_code=204)
+@app.delete(
+    "/injuries/{id}",
+    status_code=204
+)
 def delete_injury(
     id: int,
-    authenticated: bool = Depends(verify_admin_api_key)
+    authenticated: bool = Depends(
+        verify_admin_api_key
+    )
 ):
     global df
 
-    result = df[df["id"] == id]
+    result = df[
+        df["id"] == id
+    ]
 
     if result.empty:
         raise HTTPException(
@@ -459,12 +567,19 @@ def delete_injury(
 
     index = result.index[0]
 
-    # El registro se elimina pero NO se devuelve en el cuerpo
-    df = df.drop(index=index).reset_index(drop=True)
+    # REMOVE RECORD FROM DATAFRAME
+
+    df = df.drop(
+        index=index
+    ).reset_index(
+        drop=True
+    )
 
     df.to_csv(
         "data/dataset_injuries.csv",
         index=False
     )
 
-    return Response(status_code=204)
+    return Response(
+        status_code=204
+    )
