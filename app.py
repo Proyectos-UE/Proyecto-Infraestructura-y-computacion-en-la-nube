@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Query, Depends
+from fastapi import FastAPI, HTTPException, Query, Depends, Response
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 import pandas as pd
@@ -92,6 +92,21 @@ class InjuryUpdate(BaseModel):
     league: str | None = Field(default=None, min_length=1)
 
 
+# PYDANTIC MODELS FOR OUTPUT (NUEVO)
+
+class InjuryRead(InjuryCreate):
+    """Modelo de salida público de la lesión que incluye el ID"""
+    id: int
+
+
+class InjuryPage(BaseModel):
+    """Modelo de contrato para la página acotada"""
+    items: list[InjuryRead]
+    total: int
+    limit: int
+    offset: int
+
+
 # API INSTANCE
 
 app = FastAPI(
@@ -120,7 +135,7 @@ def health():
 # ENDPOINT TO GET INJURIES
 # WITH OPTIONAL FILTERS AND PAGINATION
 
-@app.get("/injuries")
+@app.get("/injuries", response_model=InjuryPage)
 def get_injuries(
     player: str | None = None,
     club: str | None = None,
@@ -128,7 +143,7 @@ def get_injuries(
     season: str | None = None,
     league: str | None = None,
     position: str | None = None,
-    page: int = Query(default=1, ge=1),
+    offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100)
 ):
     result = df
@@ -183,12 +198,21 @@ def get_injuries(
             )
         ]
 
-    start = (page - 1) * limit
-    end = start + limit
+    # Calcular el total de coincidencias ANTES de paginar
+    total_coincidencias = len(result)
+    
+    # Ordenación estable por ID
+    result = result.sort_values(by="id")
 
-    result = result.iloc[start:end]
+    # Aplicar Paginación (offset y limit)
+    result_paginado = result.iloc[offset:offset + limit]
 
-    return result.to_dict(orient="records")
+    return {
+        "items": result_paginado.to_dict(orient="records"),
+        "total": total_coincidencias,
+        "limit": limit,
+        "offset": offset
+    }
 
 
 # ENDPOINT TO GET GENERAL INJURY STATISTICS
@@ -199,9 +223,11 @@ def get_stats():
     total_days_lost = (
         df["Days"]
         .str.extract(r"(\d+)")
+        .astype(float)
+        .fillna(0)
         .astype(int)
         .sum()
-    )
+    )[0]
 
     most_common_injury = df["Injury"].value_counts().idxmax()
 
@@ -231,9 +257,11 @@ def get_player_stats(player_name: str):
     total_days_lost = (
         player_injuries["Days"]
         .str.extract(r"(\d+)")
+        .astype(float)
+        .fillna(0)
         .astype(int)
         .sum()
-    )
+    )[0]
 
     return {
         "player": player_injuries.iloc[0]["player_name"],
@@ -263,9 +291,11 @@ def get_club_stats(club: str):
     total_days_lost = (
         club_injuries["Days"]
         .str.extract(r"(\d+)")
+        .astype(float)
+        .fillna(0)
         .astype(int)
         .sum()
-    )
+    )[0]
 
     return {
         "club": club_injuries.iloc[0]["club"],
@@ -295,9 +325,11 @@ def get_season_stats(season: str):
     total_days_lost = (
         season_injuries["Days"]
         .str.extract(r"(\d+)")
+        .astype(float)
+        .fillna(0)
         .astype(int)
         .sum()
-    )
+    )[0]
 
     return {
         "season": season_injuries.iloc[0]["Season"],
@@ -331,7 +363,7 @@ def get_top_injuries():
 
 # ENDPOINT TO GET INJURY BY ID
 
-@app.get("/injuries/{id}")
+@app.get("/injuries/{id}", response_model=InjuryRead)
 def get_injury(id: int):
 
     result = df[df["id"] == id]
@@ -348,7 +380,7 @@ def get_injury(id: int):
 # ENDPOINT TO CREATE A NEW INJURY
 # ADMIN ONLY
 
-@app.post("/injuries")
+@app.post("/injuries", status_code=201, response_model=InjuryRead)
 def create_injury(
     injury: InjuryCreate,
     authenticated: bool = Depends(verify_admin_api_key)
@@ -373,7 +405,7 @@ def create_injury(
 # ENDPOINT TO UPDATE AN EXISTING INJURY
 # ADMIN ONLY
 
-@app.put("/injuries/{id}")
+@app.put("/injuries/{id}", response_model=InjuryRead)
 def update_injury(
     id: int,
     injury: InjuryUpdate,
@@ -410,7 +442,7 @@ def update_injury(
 # ENDPOINT TO DELETE AN INJURY
 # ADMIN ONLY
 
-@app.delete("/injuries/{id}")
+@app.delete("/injuries/{id}", status_code=204)
 def delete_injury(
     id: int,
     authenticated: bool = Depends(verify_admin_api_key)
@@ -427,8 +459,7 @@ def delete_injury(
 
     index = result.index[0]
 
-    deleted = df.loc[index].to_dict()
-
+    # El registro se elimina pero NO se devuelve en el cuerpo
     df = df.drop(index=index).reset_index(drop=True)
 
     df.to_csv(
@@ -436,4 +467,4 @@ def delete_injury(
         index=False
     )
 
-    return deleted
+    return Response(status_code=204)
