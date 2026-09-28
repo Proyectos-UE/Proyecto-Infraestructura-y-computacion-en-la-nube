@@ -1,43 +1,45 @@
-# Football Injuries API
+# **Football Injuries API**
 
 REST API built with **FastAPI** for querying and managing football injury data.
 
 The project uses a CSV dataset containing information about player injuries, clubs, leagues, seasons and missed games.
 
-## Features
+## **Features**
 
-- Get football injuries
-- Filter injuries by:
-  - Player
-  - Club
-  - Injury
-  - Season
-  - League
-  - Player position
-- Pagination
-- Get an injury by ID
-- Create, update and delete injuries
-- Injury statistics
-- Statistics by player
-- Statistics by club
-- Statistics by season
-- Most common injuries
-- API key authentication for admin operations
-- Data persistence in CSV
+* Get football injuries
+* Filter injuries by:
 
-## Technologies
+  * Player
+  * Club
+  * Injury
+  * Season
+  * League
+  * Player position
+* Pagination
+* Get an injury by ID
+* Create, update and delete injuries
+* General injury statistics
+* Statistics by player
+* Statistics by club
+* Statistics by season
+* Get the top 10 most common injuries
+* API key authentication for admin operations
+* Data persistence in CSV
 
-- Python
-- FastAPI
-- Pydantic
-- Pandas
-- Uvicorn
-- python-dotenv
+## **Technologies**
 
-## Project Structure
+* Python
+* FastAPI
+* Pydantic
+* Pandas
+* Uvicorn
+* python-dotenv
+
+## **Project Structure**
 
 ```text
 football-injuries-api/
+
 │
 ├── app.py
 ├── data/
@@ -47,7 +49,7 @@ football-injuries-api/
 └── README.md
 ```
 
-## Installation
+## **Installation**
 
 Clone the repository and install the dependencies:
 
@@ -55,7 +57,7 @@ Clone the repository and install the dependencies:
 pip install fastapi uvicorn pandas pydantic python-dotenv
 ```
 
-## Environment Variables
+## **Environment Variables**
 
 Create a `.env` file in the project root:
 
@@ -65,7 +67,7 @@ ADMIN_API_KEY=your-secret-key
 
 The `.env` file should not be committed to the repository.
 
-## Run the API
+## **Run the API**
 
 Start the development server with:
 
@@ -85,29 +87,29 @@ Interactive API documentation:
 http://127.0.0.1:8000/docs
 ```
 
-## Endpoints
+## **Endpoints**
 
-### Public endpoints
+### **Public endpoints**
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Check API status |
-| GET | `/injuries` | Get injuries with filters and pagination |
-| GET | `/injuries/{id}` | Get an injury by ID |
-| GET | `/stats` | General injury statistics |
-| GET | `/stats/player/{player_name}` | Player statistics |
-| GET | `/stats/club/{club}` | Club statistics |
-| GET | `/stats/season/{season}` | Season statistics |
-| GET | `/stats/injuries/top` | Most common injuries |
+| Method | Endpoint                      | Description                              |
+| ------ | ----------------------------- | ---------------------------------------- |
+| GET    | `/health`                     | Check API status                         |
+| GET    | `/injuries`                   | Get injuries with filters and pagination |
+| GET    | `/injuries/{id}`              | Get an injury by ID                      |
+| GET    | `/stats`                      | General injury statistics                |
+| GET    | `/stats/player/{player_name}` | Player injury statistics                 |
+| GET    | `/stats/club/{club}`          | Club injury statistics                   |
+| GET    | `/stats/season/{season}`      | Season injury statistics                 |
+| GET    | `/stats/injuries/top`         | Get the top 10 most common injuries      |
 
-### Admin endpoints
+### **Admin endpoints**
 
 The following endpoints require the `api-key` header:
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/injuries` | Create an injury |
-| PUT | `/injuries/{id}` | Update an injury |
+| Method | Endpoint         | Description      |
+| ------ | ---------------- | ---------------- |
+| POST   | `/injuries`      | Create an injury |
+| PUT    | `/injuries/{id}` | Update an injury |
 | DELETE | `/injuries/{id}` | Delete an injury |
 
 Example header:
@@ -116,9 +118,16 @@ Example header:
 api-key: your-secret-key
 ```
 
-## Filtering
+## **Filtering**
 
-The `/injuries` endpoint supports multiple filters.
+The `/injuries` endpoint supports multiple filters:
+
+* `player`
+* `club`
+* `injury`
+* `season`
+* `league`
+* `position`
 
 Examples:
 
@@ -140,14 +149,16 @@ Pagination can also be combined with filters:
 /injuries?season=23/24&page=2&limit=10
 ```
 
-## Authentication
+The `page` parameter starts at `1`, and `limit` accepts values from `1` to `100`, with a default value of `20`.
+
+## **Authentication**
 
 Read operations are publicly accessible.
 
 Operations that modify the dataset require an administrator API key:
 
-- `POST`
-- `PUT`
-- `DELETE`
+* `POST`
+* `PUT`
+* `DELETE`
 
 The API key is stored in an environment variable and is not included in the source code.
