@@ -1,6 +1,7 @@
+from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Depends, Response
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 import pandas as pd
 from dotenv import load_dotenv
 import os
@@ -202,6 +203,15 @@ df.to_csv(
 )
 
 
+# VALIDATE INITIAL DATASET WITH PYDANTIC (TypeAdapter)
+
+records = df.to_dict(orient="records")
+validated_catalog = TypeAdapter(list[InjuryRead]).validate_python(records)
+
+if len({row.id for row in validated_catalog}) != len(validated_catalog):
+    raise ValueError("Duplicate record identifiers")
+
+
 # ENDPOINT TO CHECK API STATUS
 
 @app.get("/health")
@@ -222,15 +232,8 @@ def get_injuries(
     season: str | None = None,
     league: str | None = None,
     position: str | None = None,
-    offset: int = Query(
-        default=0,
-        ge=0
-    ),
-    limit: int = Query(
-        default=20,
-        ge=1,
-        le=100
-    )
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20
 ):
     result = df
 
