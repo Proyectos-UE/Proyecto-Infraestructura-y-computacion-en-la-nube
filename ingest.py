@@ -1,18 +1,15 @@
-
-"""Fetch a complete validated injury snapshot and atomically publish a CSV file."""
+"""Fetch a complete validated injury snapshot and publish it into SQLite."""
 
 import argparse
-import os
-import tempfile
+import csv
 from datetime import date
 from pathlib import Path
 
 import httpx
-import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+import db
 
-DEFAULT_OUTPUT = Path(__file__).parent / "data" / "dataset_injuries.csv"
 
 MOCK_API_URL = (
     "https://gist.githubusercontent.com/PabloProst/"
@@ -39,12 +36,8 @@ class SourceInjury(BaseModel):
     league: str = Field(min_length=1)
 
 
-def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
-    """Fetch and validate the complete JSON snapshot before publication."""
-
-    response = client.get(url)
-    response.raise_for_status()
-    payload = response.json()
+def validate(payload: list[dict]) -> list[dict]:
+    """Validate the complete snapshot before anything is published."""
 
     adapter = TypeAdapter(list[SourceInjury])
     records = adapter.validate_python(payload)
@@ -57,7 +50,8 @@ def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
         for record in records
     ]
 
-    # Reject duplicate records before assigning local IDs.
+    # Reject duplicate records before they reach the database.
+
     signatures = [tuple(sorted(row.items())) for row in normalized]
 
     if len(signatures) != len(set(signatures)):
@@ -66,39 +60,43 @@ def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
     return normalized
 
 
-def publish_csv(rows: list[dict], output: Path = DEFAULT_OUTPUT) -> None:
-    """Atomically replace the local CSV after validating the full snapshot."""
+def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
+    """Fetch and validate the complete JSON snapshot before publication."""
 
-    if not rows:
-        raise ValueError("Refusing to publish an empty injury snapshot")
+    response = client.get(url)
+    response.raise_for_status()
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
+    return validate(response.json())
+
+
+def read_csv(path: Path) -> list[dict]:
+    """Validate an existing CSV so local data survives the move to SQLite."""
+
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    # The identifier is assigned by the database, not carried over.
+
+    for row in rows:
+        row.pop("id", None)
+
+    return validate(rows)
+
+
+def publish(records: list[dict]) -> Path:
+    """Replace the table contents inside a single transaction."""
+
+    target = db.database_file()
+    connection = db.connect(target)
 
     try:
-        df = pd.DataFrame(rows)
-        df.insert(0, "id", range(1, len(df) + 1))
-
-        # Create the temporary file in the destination directory.
-        handle, temp_filename = tempfile.mkstemp(
-            dir=output.parent,
-            suffix=".tmp.csv",
-            text=True,
-        )
-        os.close(handle)
-        temp_path = Path(temp_filename)
-
-        # Write and flush the complete CSV before replacing the original.
-        with temp_path.open("w", encoding="utf-8", newline="") as handle:
-            df.to_csv(handle, index=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-
-        os.replace(temp_path, output)
+        db.initialize(connection)
+        db.replace_all(connection, records)
 
     finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+        connection.close()
+
+    return target
 
 
 if __name__ == "__main__":
@@ -109,23 +107,30 @@ if __name__ == "__main__":
         help="External JSON source URL",
     )
     parser.add_argument(
-        "--output",
+        "--from-csv",
         type=Path,
-        default=DEFAULT_OUTPUT,
-        help="Destination CSV path",
+        help="Import an existing CSV instead of calling the external source",
     )
     args = parser.parse_args()
 
     try:
-        with httpx.Client(
-            timeout=httpx.Timeout(10.0, connect=3.0)
-        ) as client:
-            records = fetch_all(client, args.url)
+        if args.from_csv:
+            records = read_csv(args.from_csv)
+            origin = args.from_csv
 
-        publish_csv(records, args.output)
+        else:
+            with httpx.Client(
+                timeout=httpx.Timeout(10.0, connect=3.0)
+            ) as client:
+                records = fetch_all(client, args.url)
+
+            origin = args.url
+
+        target = publish(records)
 
         print(
-            f"Published {len(records)} validated records to {args.output}"
+            f"Published {len(records)} validated records "
+            f"from {origin} to {target}"
         )
 
     except (httpx.HTTPError, ValueError, ValidationError) as exc:

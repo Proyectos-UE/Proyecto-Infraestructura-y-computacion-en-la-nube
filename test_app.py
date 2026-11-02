@@ -1,39 +1,87 @@
 import os
-import shutil
 import tempfile
 from pathlib import Path
 
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+import db
+
 
 # TEST ISOLATION
-# The suite must never write to the dataset the group works with, so the API
-# is pointed at a disposable copy before the application module is imported.
+# The suite builds its own database from a fixed seed and points INJURIES_DB
+# at it before importing the application. It never reads or writes the
+# database the group works with, and it does not need ingest.py to have run.
 
-SOURCE_CSV = Path(__file__).parent / "data" / "dataset_injuries.csv"
-
-if not SOURCE_CSV.exists():
-    raise RuntimeError(
-        f"Dataset not found at {SOURCE_CSV}. "
-        "Run 'python ingest.py' once before running the tests."
-    )
-
-ORIGINAL_BYTES = SOURCE_CSV.read_bytes()
+REAL_DATABASE = db.DEFAULT_DATABASE_FILE
 
 TEST_DIR = Path(
     tempfile.mkdtemp(prefix="injuries-tests-")
 )
 
-TEST_CSV = TEST_DIR / "dataset_injuries.csv"
-
-shutil.copy(SOURCE_CSV, TEST_CSV)
+TEST_DATABASE = TEST_DIR / "injuries.db"
 
 os.environ["ADMIN_API_KEY"] = "test-secret"
-os.environ["INJURIES_CSV"] = str(TEST_CSV)
+os.environ["INJURIES_DB"] = str(TEST_DATABASE)
 
-import app as app_module  # noqa: E402
+
+SEED = [
+    {
+        "Season": "23/24",
+        "Injury": "Hamstring Injury",
+        "Days": 21,
+        "Games missed": 4,
+        "injury_from_parsed": "2023-09-15",
+        "injury_until_parsed": "2023-10-06",
+        "player_name": "Kevin De Bruyne",
+        "player_age": 32,
+        "player_position": "Midfielder",
+        "club": "Manchester City",
+        "league": "Premier League"
+    },
+    {
+        "Season": "23/24",
+        "Injury": "Ankle Sprain",
+        "Days": 14,
+        "Games missed": 2,
+        "injury_from_parsed": "2023-11-01",
+        "injury_until_parsed": "2023-11-15",
+        "player_name": "Vinicius Junior",
+        "player_age": 23,
+        "player_position": "Forward",
+        "club": "Real Madrid",
+        "league": "La Liga"
+    },
+    {
+        "Season": "22/23",
+        "Injury": "Hamstring Injury",
+        "Days": 7,
+        "Games missed": 1,
+        "injury_from_parsed": "2022-12-01",
+        "injury_until_parsed": "2022-12-08",
+        "player_name": "Pedri",
+        "player_age": 21,
+        "player_position": "Midfielder",
+        "club": "FC Barcelona",
+        "league": "La Liga"
+    }
+]
+
+
+def seed_database():
+    connection = db.connect(TEST_DATABASE)
+
+    try:
+        db.initialize(connection)
+        db.replace_all(connection, SEED)
+
+    finally:
+        connection.close()
+
+
+seed_database()
+
+import app as app_module  # noqa: E402,F401
 from app import app  # noqa: E402
 
 
@@ -62,16 +110,11 @@ def injury_payload(**overrides):
     return payload
 
 
-# RESTORE THE DISPOSABLE DATASET BEFORE EACH TEST
+# RESTORE THE DISPOSABLE DATABASE BEFORE EACH TEST
 
 @pytest.fixture(autouse=True)
-def restore_dataset():
-    shutil.copy(SOURCE_CSV, TEST_CSV)
-
-    app_module.df = app_module.normalize_dataset(
-        pd.read_csv(TEST_CSV)
-    )
-
+def restore_database():
+    seed_database()
     yield
 
 
@@ -83,16 +126,28 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
-# TEST THE SUITE NEVER TOUCHES THE REAL DATASET
+# TEST THE SUITE NEVER TOUCHES THE REAL DATABASE
 
-def test_real_dataset_is_never_modified():
+def test_real_database_is_never_modified():
+    before = (
+        REAL_DATABASE.stat().st_mtime_ns
+        if REAL_DATABASE.exists()
+        else None
+    )
+
     client.post(
         "/injuries",
         json=injury_payload(),
         headers=ADMIN_HEADERS
     )
 
-    assert SOURCE_CSV.read_bytes() == ORIGINAL_BYTES
+    after = (
+        REAL_DATABASE.stat().st_mtime_ns
+        if REAL_DATABASE.exists()
+        else None
+    )
+
+    assert before == after
 
 
 # TEST GET SUCCESS
@@ -102,10 +157,21 @@ def test_get_injuries_success():
     assert response.status_code == 200
 
     body = response.json()
-    assert "items" in body
+    assert body["total"] == len(SEED)
     assert body["limit"] == 2
     assert body["offset"] == 0
-    assert len(body["items"]) <= 2
+    assert len(body["items"]) == 2
+
+
+# TEST PAGINATION WALKS THE COLLECTION WITHOUT REPEATING
+
+def test_pagination_offset():
+    first = client.get("/injuries?limit=2&offset=0").json()
+    second = client.get("/injuries?limit=2&offset=2").json()
+
+    assert [item["id"] for item in first["items"]] == [1, 2]
+    assert [item["id"] for item in second["items"]] == [3]
+    assert second["total"] == len(SEED)
 
 
 # TEST A VALID FILTER WITH NO MATCHES IS AN EMPTY PAGE, NOT A 404
@@ -115,6 +181,39 @@ def test_get_injuries_empty_result():
     assert response.status_code == 200
     assert response.json()["items"] == []
     assert response.json()["total"] == 0
+
+
+# TEST FILTERS ARE SUBSTRING AND CASE-INSENSITIVE
+
+def test_filter_is_case_insensitive_substring():
+    response = client.get("/injuries?club=madrid")
+    assert response.status_code == 200
+
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["club"] == "Real Madrid"
+
+
+# TEST LIKE WILDCARDS IN USER INPUT ARE NOT TREATED AS WILDCARDS
+
+def test_filter_escapes_wildcards():
+    response = client.get("/injuries?club=%25")
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+
+
+# TEST SEASON IS AN EXACT MATCH, NOT A SUBSTRING
+
+def test_season_filter_is_exact():
+    assert client.get("/injuries?season=23/24").json()["total"] == 2
+    assert client.get("/injuries?season=23").json()["total"] == 0
+
+
+# TEST COMBINING TWO FILTERS
+
+def test_combined_filters():
+    response = client.get("/injuries?league=La Liga&season=23/24")
+    assert response.json()["total"] == 1
 
 
 # TEST NOT FOUND 404
@@ -130,6 +229,28 @@ def test_get_injury_success():
     response = client.get("/injuries/1")
     assert response.status_code == 200
     assert response.json()["id"] == 1
+    assert response.json()["player_name"] == "Kevin De Bruyne"
+
+
+# TEST THE PUBLISHED FIELD NAMES DID NOT CHANGE
+
+def test_contract_field_names():
+    body = client.get("/injuries/1").json()
+
+    assert set(body) == {
+        "id",
+        "Season",
+        "Injury",
+        "Days",
+        "Games missed",
+        "injury_from_parsed",
+        "injury_until_parsed",
+        "player_name",
+        "player_age",
+        "player_position",
+        "club",
+        "league"
+    }
 
 
 # TEST MALFORMED ID 422
@@ -176,11 +297,24 @@ def test_create_injury_authorized():
 
     created = response.json()
     assert created["player_name"] == "Test"
-
-    # The new record must be retrievable afterwards.
+    assert created["id"] == len(SEED) + 1
 
     detail = client.get(f"/injuries/{created['id']}")
     assert detail.status_code == 200
+
+
+# TEST THE DATABASE ASSIGNS IDS THAT DO NOT COLLIDE AFTER A DELETE
+
+def test_ids_do_not_collide_after_delete():
+    client.delete("/injuries/3", headers=ADMIN_HEADERS)
+
+    created = client.post(
+        "/injuries",
+        json=injury_payload(),
+        headers=ADMIN_HEADERS
+    ).json()
+
+    assert created["id"] == 4
 
 
 # TEST POST REJECTS UNKNOWN FIELDS 422
@@ -189,6 +323,17 @@ def test_create_injury_extra_field():
     response = client.post(
         "/injuries",
         json=injury_payload(unexpected="value"),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 422
+
+
+# TEST POST REJECTS A NEGATIVE NUMBER 422
+
+def test_create_injury_negative_days():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(Days=-1),
         headers=ADMIN_HEADERS
     )
     assert response.status_code == 422
@@ -215,6 +360,7 @@ def test_put_replaces_record():
     )
     assert response.status_code == 200
     assert response.json()["club"] == "Replaced FC"
+    assert response.json()["player_name"] == "Test"
     assert response.json()["id"] == 1
 
 
@@ -244,6 +390,7 @@ def test_patch_updates_single_field():
     after = response.json()
     assert after["club"] == "Patched FC"
     assert after["player_name"] == before["player_name"]
+    assert after["Days"] == before["Days"]
 
 
 # TEST PATCH REJECTS AN EXPLICIT NULL 422
@@ -276,6 +423,17 @@ def test_patch_unauthorized():
         json={"club": "Nope"}
     )
     assert response.status_code == 401
+
+
+# TEST PATCH ON A MISSING RECORD 404
+
+def test_patch_not_found():
+    response = client.patch(
+        "/injuries/999999",
+        json={"club": "Nope"},
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 404
 
 
 # TEST DELETE RETURNS 204 WITHOUT A BODY
@@ -313,7 +471,20 @@ def test_delete_not_found():
 def test_stats():
     response = client.get("/stats")
     assert response.status_code == 200
-    assert "total_injuries" in response.json()
+
+    body = response.json()
+    assert body["total_injuries"] == 3
+    assert body["total_days_lost"] == 42
+    assert body["total_games_missed"] == 7
+    assert body["most_common_injury"] == "Hamstring Injury"
+
+
+# TEST STATISTICS FOR ONE PLAYER
+
+def test_player_stats():
+    response = client.get("/stats/player/Kevin De Bruyne")
+    assert response.status_code == 200
+    assert response.json()["total_days_lost"] == 21
 
 
 # TEST STATISTICS FOR A MISSING PLAYER 404
@@ -323,9 +494,19 @@ def test_player_stats_not_found():
     assert response.status_code == 404
 
 
+# TEST STATISTICS FOR A SEASON CONTAINING A SLASH
+
+def test_season_stats():
+    response = client.get("/stats/season/23/24")
+    assert response.status_code == 200
+    assert response.json()["total_injuries"] == 2
+
+
 # TEST TOP INJURIES
 
 def test_top_injuries():
     response = client.get("/stats/injuries/top")
     assert response.status_code == 200
-    assert isinstance(response.json(), list)
+
+    body = response.json()
+    assert body[0] == {"injury": "Hamstring Injury", "count": 2}

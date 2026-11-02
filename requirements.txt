@@ -1,9 +1,11 @@
 # Requires Python 3.10 or newer (the code uses the "X | None" syntax).
 # Verified on Python 3.13.
+#
+# The dataset lives in SQLite, which is part of the standard library, so
+# there is no database driver to install.
 
 fastapi==0.162.0
 uvicorn==0.54.0
-pandas==3.1.0
 pydantic==2.14.2
 python-dotenv==1.2.4
 httpx==0.28.1
