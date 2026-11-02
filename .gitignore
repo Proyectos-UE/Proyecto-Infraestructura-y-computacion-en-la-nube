@@ -1,0 +1,17 @@
+# Datos generados por ingest.py
+data/
+
+# Secretos: .env nunca se sube, .env.example sí
+.env
+
+# Entornos virtuales
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS
+.DS_Store
