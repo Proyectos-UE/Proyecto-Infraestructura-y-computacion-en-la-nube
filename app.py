@@ -1,18 +1,42 @@
+from pathlib import Path
 from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Depends, Response
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 import pandas as pd
 from dotenv import load_dotenv
 import os
 import secrets
+import tempfile
 
 
 # LOAD ENVIRONMENT VARIABLES
+# The .env file is resolved from this file so the API behaves the same no
+# matter which folder uvicorn is started from.
 
-load_dotenv()
+load_dotenv(
+    Path(__file__).parent / ".env"
+)
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
+
+if not ADMIN_API_KEY:
+    raise RuntimeError(
+        "ADMIN_API_KEY is not configured. "
+        "Copy .env.example to .env and set a value before starting the API."
+    )
+
+
+# DATASET LOCATION
+# The default path is resolved from this file, not from the current working
+# directory, so the API starts the same way from any folder. Tests and
+# deployments can point INJURIES_CSV somewhere else.
+
+DEFAULT_DATA_FILE = Path(__file__).parent / "data" / "dataset_injuries.csv"
+
+DATA_FILE = Path(
+    os.getenv("INJURIES_CSV", DEFAULT_DATA_FILE)
+)
 
 
 # API KEY AUTHENTICATION
@@ -26,7 +50,7 @@ api_key_header = APIKeyHeader(
 def verify_admin_api_key(
     api_key: str | None = Depends(api_key_header)
 ):
-    if not api_key or not ADMIN_API_KEY:
+    if not api_key:
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing API key"
@@ -69,7 +93,7 @@ class InjuryCreate(BaseModel):
     league: str = Field(min_length=1)
 
 
-# PYDANTIC MODEL FOR INJURY UPDATE
+# PYDANTIC MODEL FOR PARTIAL INJURY UPDATE (PATCH)
 
 class InjuryUpdate(BaseModel):
     model_config = ConfigDict(
@@ -140,47 +164,15 @@ app = FastAPI(
 )
 
 
-# LOAD DATASET
+# DATASET COLUMN TYPES
 
-df = pd.read_csv("data/dataset_injuries.csv")
+INTEGER_COLUMNS = [
+    "id",
+    "Games missed",
+    "player_age"
+]
 
-
-# ADD ID COLUMN IF IT DOES NOT EXIST
-
-if "id" not in df.columns:
-    df.insert(
-        0,
-        "id",
-        range(1, len(df) + 1)
-    )
-
-
-# NORMALIZE DATA TYPES
-
-df["id"] = pd.to_numeric(
-    df["id"],
-    errors="coerce"
-).fillna(0).astype(int)
-
-df["Days"] = pd.to_numeric(
-    df["Days"].astype(str).str.extract(r"(\d+)")[0],
-    errors="coerce"
-).fillna(0).astype(int)
-
-df["Games missed"] = pd.to_numeric(
-    df["Games missed"],
-    errors="coerce"
-).fillna(0).astype(int)
-
-df["player_age"] = pd.to_numeric(
-    df["player_age"],
-    errors="coerce"
-).fillna(0).astype(int)
-
-
-# FILL MISSING STRING VALUES
-
-string_columns = [
+STRING_COLUMNS = [
     "Season",
     "Injury",
     "injury_from_parsed",
@@ -191,25 +183,96 @@ string_columns = [
     "league"
 ]
 
-for column in string_columns:
-    df[column] = df[column].fillna("").astype(str)
+
+def normalize_dataset(frame: pd.DataFrame) -> pd.DataFrame:
+    """Coerce dataset columns to the types the API contract expects."""
+
+    if "id" not in frame.columns:
+        frame.insert(
+            0,
+            "id",
+            range(1, len(frame) + 1)
+        )
+
+    # Days may arrive as free text such as "21 days".
+
+    frame["Days"] = pd.to_numeric(
+        frame["Days"].astype(str).str.extract(r"(\d+)")[0],
+        errors="coerce"
+    ).fillna(0).astype(int)
+
+    for column in INTEGER_COLUMNS:
+        frame[column] = pd.to_numeric(
+            frame[column],
+            errors="coerce"
+        ).fillna(0).astype(int)
+
+    for column in STRING_COLUMNS:
+        frame[column] = frame[column].fillna("").astype(str)
+
+    return frame
 
 
-# SAVE NORMALIZED DATASET
+def validate_dataset(frame: pd.DataFrame) -> None:
+    """Reject a dataset that does not match the published contract."""
 
-df.to_csv(
-    "data/dataset_injuries.csv",
-    index=False
+    records = frame.to_dict(orient="records")
+
+    try:
+        validated = TypeAdapter(list[InjuryRead]).validate_python(records)
+
+    except ValidationError as exc:
+        raise ValueError(
+            f"{DATA_FILE} does not match the InjuryRead contract: {exc}"
+        ) from exc
+
+    if len({row.id for row in validated}) != len(validated):
+        raise ValueError("Duplicate record identifiers")
+
+
+def save_dataset(frame: pd.DataFrame) -> None:
+    """Write the dataset atomically so a failure never truncates the CSV."""
+
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = None
+
+    try:
+        handle, temp_filename = tempfile.mkstemp(
+            dir=DATA_FILE.parent,
+            suffix=".tmp.csv",
+            text=True
+        )
+        os.close(handle)
+        temp_path = Path(temp_filename)
+
+        with temp_path.open("w", encoding="utf-8", newline="") as handle:
+            frame.to_csv(handle, index=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        os.replace(temp_path, DATA_FILE)
+        temp_path = None
+
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+# LOAD AND VALIDATE DATASET
+# Importing this module must never rewrite the dataset: it is normalized in
+# memory and only written back by the admin endpoints.
+
+if not DATA_FILE.exists():
+    raise RuntimeError(
+        f"Dataset not found at {DATA_FILE}. "
+        "Run 'python ingest.py' once before starting the API."
+    )
+
+df = normalize_dataset(
+    pd.read_csv(DATA_FILE)
 )
 
-
-# VALIDATE INITIAL DATASET WITH PYDANTIC (TypeAdapter)
-
-records = df.to_dict(orient="records")
-validated_catalog = TypeAdapter(list[InjuryRead]).validate_python(records)
-
-if len({row.id for row in validated_catalog}) != len(validated_catalog):
-    raise ValueError("Duplicate record identifiers")
+validate_dataset(df)
 
 
 # ENDPOINT TO CHECK API STATUS
@@ -322,9 +385,15 @@ def get_injuries(
 @app.get("/stats")
 def get_stats():
 
-    total_days_lost = int(
-        df["Days"].sum()
-    )
+    # An empty dataset is a valid state, not a server error.
+
+    if df.empty:
+        return {
+            "total_injuries": 0,
+            "total_days_lost": 0,
+            "total_games_missed": 0,
+            "most_common_injury": None
+        }
 
     most_common_injury = (
         df["Injury"]
@@ -334,7 +403,9 @@ def get_stats():
 
     return {
         "total_injuries": len(df),
-        "total_days_lost": total_days_lost,
+        "total_days_lost": int(
+            df["Days"].sum()
+        ),
         "total_games_missed": int(
             df["Games missed"].sum()
         ),
@@ -479,9 +550,9 @@ def create_injury(
 ):
     global df
 
-    new_id = int(
-        df["id"].max()
-    ) + 1
+    # An empty dataset has no maximum id to build on.
+
+    new_id = int(df["id"].max()) + 1 if not df.empty else 1
 
     new_injury = injury.model_dump(
         by_alias=True
@@ -489,21 +560,66 @@ def create_injury(
 
     new_injury["id"] = new_id
 
-    df.loc[
-        len(df)
-    ] = new_injury
-
-    df.to_csv(
-        "data/dataset_injuries.csv",
-        index=False
+    df = pd.concat(
+        [df, pd.DataFrame([new_injury])],
+        ignore_index=True
     )
+
+    df = normalize_dataset(df)
+
+    save_dataset(df)
 
     return new_injury
 
 
-# ENDPOINT TO UPDATE AN EXISTING INJURY
+# ENDPOINT TO REPLACE AN EXISTING INJURY
+# PUT carries the complete representation: an omitted field is not "leave it
+# as it was", so the body is validated with the same model used to create.
 
 @app.put(
+    "/injuries/{id}",
+    response_model=InjuryRead
+)
+def replace_injury(
+    id: int,
+    injury: InjuryCreate,
+    authenticated: bool = Depends(
+        verify_admin_api_key
+    )
+):
+    global df
+
+    result = df[
+        df["id"] == id
+    ]
+
+    if result.empty:
+        raise HTTPException(
+            status_code=404,
+            detail="Injury not found"
+        )
+
+    index = result.index[0]
+
+    replacement = injury.model_dump(
+        by_alias=True
+    )
+
+    for column, value in replacement.items():
+        df.loc[index, column] = value
+
+    df = normalize_dataset(df)
+
+    save_dataset(df)
+
+    return df.loc[index].to_dict()
+
+
+# ENDPOINT TO MODIFY AN EXISTING INJURY
+# PATCH carries only the changes. A field that is absent keeps its value; an
+# explicit null is rejected, because the contract has no nullable fields.
+
+@app.patch(
     "/injuries/{id}",
     response_model=InjuryRead
 )
@@ -526,20 +642,37 @@ def update_injury(
             detail="Injury not found"
         )
 
-    index = result.index[0]
-
     updates = injury.model_dump(
         by_alias=True,
-        exclude_none=True
+        exclude_unset=True
     )
+
+    if not updates:
+        raise HTTPException(
+            status_code=422,
+            detail="No fields to update"
+        )
+
+    nulled = [
+        column
+        for column, value in updates.items()
+        if value is None
+    ]
+
+    if nulled:
+        raise HTTPException(
+            status_code=422,
+            detail=f"These fields cannot be set to null: {sorted(nulled)}"
+        )
+
+    index = result.index[0]
 
     for column, value in updates.items():
         df.loc[index, column] = value
 
-    df.to_csv(
-        "data/dataset_injuries.csv",
-        index=False
-    )
+    df = normalize_dataset(df)
+
+    save_dataset(df)
 
     return df.loc[index].to_dict()
 
@@ -578,10 +711,7 @@ def delete_injury(
         drop=True
     )
 
-    df.to_csv(
-        "data/dataset_injuries.csv",
-        index=False
-    )
+    save_dataset(df)
 
     return Response(
         status_code=204
