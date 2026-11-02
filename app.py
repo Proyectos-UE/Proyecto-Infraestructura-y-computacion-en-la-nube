@@ -1,13 +1,15 @@
+import os
+import sqlite3
 from pathlib import Path
 from typing import Annotated
-from fastapi import FastAPI, HTTPException, Query, Depends, Response
-from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-import pandas as pd
+
 from dotenv import load_dotenv
-import os
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.security import APIKeyHeader
+from pydantic import BaseModel, ConfigDict, Field
 import secrets
-import tempfile
+
+import db
 
 
 # LOAD ENVIRONMENT VARIABLES
@@ -25,18 +27,6 @@ if not ADMIN_API_KEY:
         "ADMIN_API_KEY is not configured. "
         "Copy .env.example to .env and set a value before starting the API."
     )
-
-
-# DATASET LOCATION
-# The default path is resolved from this file, not from the current working
-# directory, so the API starts the same way from any folder. Tests and
-# deployments can point INJURIES_CSV somewhere else.
-
-DEFAULT_DATA_FILE = Path(__file__).parent / "data" / "dataset_injuries.csv"
-
-DATA_FILE = Path(
-    os.getenv("INJURIES_CSV", DEFAULT_DATA_FILE)
-)
 
 
 # API KEY AUTHENTICATION
@@ -66,6 +56,26 @@ def verify_admin_api_key(
         )
 
     return True
+
+
+# DATABASE CONNECTION PER REQUEST
+# A connection is opened and closed for each request instead of keeping one
+# shared object, so concurrent requests do not share a cursor.
+
+def get_connection():
+    connection = db.connect()
+
+    try:
+        yield connection
+
+    finally:
+        connection.close()
+
+
+Connection = Annotated[
+    sqlite3.Connection,
+    Depends(get_connection)
+]
 
 
 # PYDANTIC MODEL FOR INJURY CREATION
@@ -160,119 +170,60 @@ class InjuryPage(BaseModel):
 
 app = FastAPI(
     title="Football Injuries API",
-    version="0.1.0"
+    version="0.2.0"
 )
 
 
-# DATASET COLUMN TYPES
+# VERIFY THE DATABASE IS USABLE BEFORE SERVING ANY REQUEST
 
-INTEGER_COLUMNS = [
-    "id",
-    "Games missed",
-    "player_age"
-]
+def check_database() -> None:
+    target = db.database_file()
 
-STRING_COLUMNS = [
-    "Season",
-    "Injury",
-    "injury_from_parsed",
-    "injury_until_parsed",
-    "player_name",
-    "player_position",
-    "club",
-    "league"
-]
-
-
-def normalize_dataset(frame: pd.DataFrame) -> pd.DataFrame:
-    """Coerce dataset columns to the types the API contract expects."""
-
-    if "id" not in frame.columns:
-        frame.insert(
-            0,
-            "id",
-            range(1, len(frame) + 1)
+    if not target.exists():
+        raise RuntimeError(
+            f"Database not found at {target}. "
+            "Run 'python ingest.py' once before starting the API."
         )
 
-    # Days may arrive as free text such as "21 days".
-
-    frame["Days"] = pd.to_numeric(
-        frame["Days"].astype(str).str.extract(r"(\d+)")[0],
-        errors="coerce"
-    ).fillna(0).astype(int)
-
-    for column in INTEGER_COLUMNS:
-        frame[column] = pd.to_numeric(
-            frame[column],
-            errors="coerce"
-        ).fillna(0).astype(int)
-
-    for column in STRING_COLUMNS:
-        frame[column] = frame[column].fillna("").astype(str)
-
-    return frame
-
-
-def validate_dataset(frame: pd.DataFrame) -> None:
-    """Reject a dataset that does not match the published contract."""
-
-    records = frame.to_dict(orient="records")
+    connection = db.connect(target)
 
     try:
-        validated = TypeAdapter(list[InjuryRead]).validate_python(records)
+        table = connection.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'injuries'"
+        ).fetchone()
 
-    except ValidationError as exc:
-        raise ValueError(
-            f"{DATA_FILE} does not match the InjuryRead contract: {exc}"
-        ) from exc
-
-    if len({row.id for row in validated}) != len(validated):
-        raise ValueError("Duplicate record identifiers")
-
-
-def save_dataset(frame: pd.DataFrame) -> None:
-    """Write the dataset atomically so a failure never truncates the CSV."""
-
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
-
-    try:
-        handle, temp_filename = tempfile.mkstemp(
-            dir=DATA_FILE.parent,
-            suffix=".tmp.csv",
-            text=True
-        )
-        os.close(handle)
-        temp_path = Path(temp_filename)
-
-        with temp_path.open("w", encoding="utf-8", newline="") as handle:
-            frame.to_csv(handle, index=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-
-        os.replace(temp_path, DATA_FILE)
-        temp_path = None
+        if table is None:
+            raise RuntimeError(
+                f"The 'injuries' table is missing from {target}. "
+                "Run 'python ingest.py' to rebuild it."
+            )
 
     finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+        connection.close()
 
 
-# LOAD AND VALIDATE DATASET
-# Importing this module must never rewrite the dataset: it is normalized in
-# memory and only written back by the admin endpoints.
+check_database()
 
-if not DATA_FILE.exists():
-    raise RuntimeError(
-        f"Dataset not found at {DATA_FILE}. "
-        "Run 'python ingest.py' once before starting the API."
-    )
 
-df = normalize_dataset(
-    pd.read_csv(DATA_FILE)
-)
+# HELPER TO FETCH ONE RECORD OR FAIL WITH 404
 
-validate_dataset(df)
+def fetch_injury_or_404(
+    connection: sqlite3.Connection,
+    id: int
+) -> dict:
+    row = connection.execute(
+        "SELECT * FROM injuries WHERE id = ?",
+        (id,)
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Injury not found"
+        )
+
+    return db.row_to_record(row)
 
 
 # ENDPOINT TO CHECK API STATUS
@@ -289,6 +240,7 @@ def health():
     response_model=InjuryPage
 )
 def get_injuries(
+    connection: Connection,
     player: str | None = None,
     club: str | None = None,
     injury: str | None = None,
@@ -298,83 +250,47 @@ def get_injuries(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20
 ):
-    result = df
+    conditions = []
+    parameters = []
 
-    if player:
-        result = result[
-            result["player_name"].str.contains(
-                player,
-                case=False,
-                na=False
-            )
-        ]
+    # Substring filters, case-insensitive, with LIKE wildcards escaped.
 
-    if club:
-        result = result[
-            result["club"].str.contains(
-                club,
-                case=False,
-                na=False
-            )
-        ]
+    contains_filters = {
+        "player_name": player,
+        "club": club,
+        "injury": injury,
+        "league": league,
+        "player_position": position
+    }
 
-    if injury:
-        result = result[
-            result["Injury"].str.contains(
-                injury,
-                case=False,
-                na=False
-            )
-        ]
+    for column, value in contains_filters.items():
+        if value:
+            conditions.append(f"{column} LIKE ? ESCAPE '\\'")
+            parameters.append(db.like_pattern(value))
+
+    # Season is an exact match, ignoring case.
 
     if season:
-        result = result[
-            result["Season"].str.lower() == season.lower()
-        ]
+        conditions.append("season = ? COLLATE NOCASE")
+        parameters.append(season)
 
-    if league:
-        result = result[
-            result["league"].str.contains(
-                league,
-                case=False,
-                na=False
-            )
-        ]
+    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    if position:
-        result = result[
-            result["player_position"].str.contains(
-                position,
-                case=False,
-                na=False
-            )
-        ]
+    # COUNT RESULTS BEFORE PAGINATION
 
-    # CALCULATE TOTAL RESULTS BEFORE PAGINATION
+    total = connection.execute(
+        f"SELECT COUNT(*) FROM injuries{where}",
+        parameters
+    ).fetchone()[0]
 
-    total_coincidencias = len(result)
-
-    # SORT RESULTS BY ID
-
-    result = result.sort_values(
-        by="id"
-    )
-
-    # APPLY PAGINATION
-
-    result_paginado = result.iloc[
-        offset:offset + limit
-    ]
-
-    # CONVERT RESULTS TO API RESPONSE FORMAT
-
-    items = result_paginado.to_dict(
-        orient="records"
-    )
+    rows = connection.execute(
+        f"SELECT * FROM injuries{where} ORDER BY id LIMIT ? OFFSET ?",
+        [*parameters, limit, offset]
+    ).fetchall()
 
     return {
-        "items": items,
-        "total": total_coincidencias,
+        "items": [db.row_to_record(row) for row in rows],
+        "total": total,
         "limit": limit,
         "offset": offset
     }
@@ -383,134 +299,119 @@ def get_injuries(
 # ENDPOINT TO GET GENERAL INJURY STATISTICS
 
 @app.get("/stats")
-def get_stats():
+def get_stats(connection: Connection):
 
-    # An empty dataset is a valid state, not a server error.
+    totals = connection.execute(
+        "SELECT COUNT(*) AS total_injuries, "
+        "       COALESCE(SUM(days), 0) AS total_days_lost, "
+        "       COALESCE(SUM(games_missed), 0) AS total_games_missed "
+        "FROM injuries"
+    ).fetchone()
 
-    if df.empty:
-        return {
-            "total_injuries": 0,
-            "total_days_lost": 0,
-            "total_games_missed": 0,
-            "most_common_injury": None
-        }
+    # On a tie the earliest record wins, which is the order the previous
+    # pandas implementation produced. MIN(id) keeps it deterministic.
 
-    most_common_injury = (
-        df["Injury"]
-        .value_counts()
-        .idxmax()
-    )
+    most_common = connection.execute(
+        "SELECT injury FROM injuries "
+        "GROUP BY injury ORDER BY COUNT(*) DESC, MIN(id) LIMIT 1"
+    ).fetchone()
 
     return {
-        "total_injuries": len(df),
-        "total_days_lost": int(
-            df["Days"].sum()
-        ),
-        "total_games_missed": int(
-            df["Games missed"].sum()
-        ),
-        "most_common_injury": most_common_injury
+        "total_injuries": totals["total_injuries"],
+        "total_days_lost": totals["total_days_lost"],
+        "total_games_missed": totals["total_games_missed"],
+        "most_common_injury": most_common["injury"] if most_common else None
+    }
+
+
+# AGGREGATION SHARED BY THE PLAYER, CLUB AND SEASON STATISTICS
+
+def grouped_stats(
+    connection: sqlite3.Connection,
+    column: str,
+    value: str,
+    label: str,
+    missing: str
+) -> dict:
+    row = connection.execute(
+        f"SELECT {column} AS label, "
+        "        COUNT(*) AS total_injuries, "
+        "        COALESCE(SUM(days), 0) AS total_days_lost, "
+        "        COALESCE(SUM(games_missed), 0) AS total_games_missed "
+        f"FROM injuries WHERE {column} = ? COLLATE NOCASE "
+        f"GROUP BY {column}",
+        (value,)
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=missing
+        )
+
+    return {
+        label: row["label"],
+        "total_injuries": row["total_injuries"],
+        "total_days_lost": row["total_days_lost"],
+        "total_games_missed": row["total_games_missed"]
     }
 
 
 # ENDPOINT TO GET PLAYER INJURY STATISTICS
 
 @app.get("/stats/player/{player_name}")
-def get_player_stats(player_name: str):
-
-    player_injuries = df[
-        df["player_name"].str.lower() == player_name.lower()
-    ]
-
-    if player_injuries.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Player not found"
-        )
-
-    return {
-        "player": player_injuries.iloc[0]["player_name"],
-        "total_injuries": len(player_injuries),
-        "total_days_lost": int(
-            player_injuries["Days"].sum()
-        ),
-        "total_games_missed": int(
-            player_injuries["Games missed"].sum()
-        )
-    }
+def get_player_stats(player_name: str, connection: Connection):
+    return grouped_stats(
+        connection,
+        "player_name",
+        player_name,
+        "player",
+        "Player not found"
+    )
 
 
 # ENDPOINT TO GET CLUB INJURY STATISTICS
 
 @app.get("/stats/club/{club}")
-def get_club_stats(club: str):
-
-    club_injuries = df[
-        df["club"].str.lower() == club.lower()
-    ]
-
-    if club_injuries.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Club not found"
-        )
-
-    return {
-        "club": club_injuries.iloc[0]["club"],
-        "total_injuries": len(club_injuries),
-        "total_days_lost": int(
-            club_injuries["Days"].sum()
-        ),
-        "total_games_missed": int(
-            club_injuries["Games missed"].sum()
-        )
-    }
+def get_club_stats(club: str, connection: Connection):
+    return grouped_stats(
+        connection,
+        "club",
+        club,
+        "club",
+        "Club not found"
+    )
 
 
 # ENDPOINT TO GET SEASON INJURY STATISTICS
 
 @app.get("/stats/season/{season:path}")
-def get_season_stats(season: str):
-
-    season_injuries = df[
-        df["Season"].str.lower() == season.lower()
-    ]
-
-    if season_injuries.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Season not found"
-        )
-
-    return {
-        "season": season_injuries.iloc[0]["Season"],
-        "total_injuries": len(season_injuries),
-        "total_days_lost": int(
-            season_injuries["Days"].sum()
-        ),
-        "total_games_missed": int(
-            season_injuries["Games missed"].sum()
-        )
-    }
+def get_season_stats(season: str, connection: Connection):
+    return grouped_stats(
+        connection,
+        "season",
+        season,
+        "season",
+        "Season not found"
+    )
 
 
 # ENDPOINT TO GET TOP 10 MOST COMMON INJURIES
 
 @app.get("/stats/injuries/top")
-def get_top_injuries():
+def get_top_injuries(connection: Connection):
 
-    top_injuries = (
-        df["Injury"]
-        .value_counts()
-        .head(10)
-    )
+    rows = connection.execute(
+        "SELECT injury, COUNT(*) AS count FROM injuries "
+        "GROUP BY injury ORDER BY count DESC, MIN(id) LIMIT 10"
+    ).fetchall()
 
     return [
         {
-            "injury": injury,
-            "count": int(count)
+            "injury": row["injury"],
+            "count": row["count"]
         }
-        for injury, count in top_injuries.items()
+        for row in rows
     ]
 
 
@@ -520,19 +421,8 @@ def get_top_injuries():
     "/injuries/{id}",
     response_model=InjuryRead
 )
-def get_injury(id: int):
-
-    result = df[
-        df["id"] == id
-    ]
-
-    if result.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Injury not found"
-        )
-
-    return result.iloc[0].to_dict()
+def get_injury(id: int, connection: Connection):
+    return fetch_injury_or_404(connection, id)
 
 
 # ENDPOINT TO CREATE A NEW INJURY
@@ -544,32 +434,28 @@ def get_injury(id: int):
 )
 def create_injury(
     injury: InjuryCreate,
+    connection: Connection,
     authenticated: bool = Depends(
         verify_admin_api_key
     )
 ):
-    global df
+    # The identifier is assigned by the database, so two simultaneous
+    # requests cannot be handed the same one.
 
-    # An empty dataset has no maximum id to build on.
-
-    new_id = int(df["id"].max()) + 1 if not df.empty else 1
-
-    new_injury = injury.model_dump(
-        by_alias=True
+    values = db.record_to_columns(
+        injury.model_dump(by_alias=True)
     )
 
-    new_injury["id"] = new_id
+    columns = ", ".join(db.WRITABLE_COLUMNS)
+    placeholders = ", ".join("?" for _ in db.WRITABLE_COLUMNS)
 
-    df = pd.concat(
-        [df, pd.DataFrame([new_injury])],
-        ignore_index=True
-    )
+    with connection:
+        cursor = connection.execute(
+            f"INSERT INTO injuries ({columns}) VALUES ({placeholders})",
+            [values[column] for column in db.WRITABLE_COLUMNS]
+        )
 
-    df = normalize_dataset(df)
-
-    save_dataset(df)
-
-    return new_injury
+    return fetch_injury_or_404(connection, cursor.lastrowid)
 
 
 # ENDPOINT TO REPLACE AN EXISTING INJURY
@@ -583,36 +469,28 @@ def create_injury(
 def replace_injury(
     id: int,
     injury: InjuryCreate,
+    connection: Connection,
     authenticated: bool = Depends(
         verify_admin_api_key
     )
 ):
-    global df
+    fetch_injury_or_404(connection, id)
 
-    result = df[
-        df["id"] == id
-    ]
-
-    if result.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Injury not found"
-        )
-
-    index = result.index[0]
-
-    replacement = injury.model_dump(
-        by_alias=True
+    values = db.record_to_columns(
+        injury.model_dump(by_alias=True)
     )
 
-    for column, value in replacement.items():
-        df.loc[index, column] = value
+    assignments = ", ".join(
+        f"{column} = ?" for column in db.WRITABLE_COLUMNS
+    )
 
-    df = normalize_dataset(df)
+    with connection:
+        connection.execute(
+            f"UPDATE injuries SET {assignments} WHERE id = ?",
+            [*(values[column] for column in db.WRITABLE_COLUMNS), id]
+        )
 
-    save_dataset(df)
-
-    return df.loc[index].to_dict()
+    return fetch_injury_or_404(connection, id)
 
 
 # ENDPOINT TO MODIFY AN EXISTING INJURY
@@ -626,21 +504,12 @@ def replace_injury(
 def update_injury(
     id: int,
     injury: InjuryUpdate,
+    connection: Connection,
     authenticated: bool = Depends(
         verify_admin_api_key
     )
 ):
-    global df
-
-    result = df[
-        df["id"] == id
-    ]
-
-    if result.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Injury not found"
-        )
+    fetch_injury_or_404(connection, id)
 
     updates = injury.model_dump(
         by_alias=True,
@@ -654,8 +523,8 @@ def update_injury(
         )
 
     nulled = [
-        column
-        for column, value in updates.items()
+        field
+        for field, value in updates.items()
         if value is None
     ]
 
@@ -665,16 +534,19 @@ def update_injury(
             detail=f"These fields cannot be set to null: {sorted(nulled)}"
         )
 
-    index = result.index[0]
+    values = db.record_to_columns(updates)
 
-    for column, value in updates.items():
-        df.loc[index, column] = value
+    assignments = ", ".join(
+        f"{column} = ?" for column in values
+    )
 
-    df = normalize_dataset(df)
+    with connection:
+        connection.execute(
+            f"UPDATE injuries SET {assignments} WHERE id = ?",
+            [*values.values(), id]
+        )
 
-    save_dataset(df)
-
-    return df.loc[index].to_dict()
+    return fetch_injury_or_404(connection, id)
 
 
 # ENDPOINT TO DELETE AN INJURY
@@ -685,33 +557,18 @@ def update_injury(
 )
 def delete_injury(
     id: int,
+    connection: Connection,
     authenticated: bool = Depends(
         verify_admin_api_key
     )
 ):
-    global df
+    fetch_injury_or_404(connection, id)
 
-    result = df[
-        df["id"] == id
-    ]
-
-    if result.empty:
-        raise HTTPException(
-            status_code=404,
-            detail="Injury not found"
+    with connection:
+        connection.execute(
+            "DELETE FROM injuries WHERE id = ?",
+            (id,)
         )
-
-    index = result.index[0]
-
-    # REMOVE RECORD FROM DATAFRAME
-
-    df = df.drop(
-        index=index
-    ).reset_index(
-        drop=True
-    )
-
-    save_dataset(df)
 
     return Response(
         status_code=204
