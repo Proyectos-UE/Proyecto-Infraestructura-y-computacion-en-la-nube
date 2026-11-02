@@ -2,7 +2,7 @@
 
 API REST construida con **FastAPI** para consultar y gestionar datos de lesiones de jugadores de fútbol.
 
-El proyecto utiliza un dataset en formato CSV con información sobre lesiones, clubes, ligas, temporadas y partidos perdidos. Incluye un proceso de ingesta para obtener, validar y actualizar datos desde una fuente externa.
+Los datos se almacenan en **SQLite**, con información sobre lesiones, clubes, ligas, temporadas y partidos perdidos. Incluye un proceso de ingesta para obtener, validar y publicar datos desde una fuente externa.
 
 ## Características
 
@@ -16,14 +16,14 @@ El proyecto utiliza un dataset en formato CSV con información sobre lesiones, c
 - Ingesta automatizada y validada desde una fuente externa simulada.
 - Pruebas automatizadas para validar endpoints y seguridad.
 - Autenticación mediante API key para operaciones de administración.
-- Persistencia local de datos en CSV.
+- Persistencia local en SQLite, con índices sobre los campos filtrables.
 
 ## Tecnologías
 
-- Python
+- Python 3.10 o superior
 - FastAPI
 - Pydantic
-- Pandas
+- SQLite (incluido en la librería estándar)
 - Uvicorn
 - python-dotenv
 - httpx
@@ -34,11 +34,12 @@ El proyecto utiliza un dataset en formato CSV con información sobre lesiones, c
 ```text
 football-injuries-api/
 ├── data/
-│   └── dataset_injuries.csv   # generado por ingest.py, no versionado
+│   └── injuries.db            # generado por ingest.py, no versionado
 ├── .env                       # tu clave, no versionado
 ├── .env.example               # plantilla a copiar
 ├── .gitignore
-├── app.py
+├── app.py                     # rutas y contrato HTTP
+├── db.py                      # esquema y acceso a datos
 ├── ingest.py
 ├── README.md
 ├── requirements.txt
@@ -89,19 +90,26 @@ escritura.
 ## 2. Ingesta de datos
 
 > **Este paso es obligatorio la primera vez.** La carpeta `data/` está en
-> `.gitignore`, así que un clon recién hecho no contiene el CSV. Si arrancas la
-> API sin haber ejecutado la ingesta, falla al iniciar indicando que faltan los
-> datos.
+> `.gitignore`, así que un clon recién hecho no contiene la base de datos. Si
+> arrancas la API sin haber ejecutado la ingesta, falla al iniciar indicando
+> que faltan los datos.
+>
+> Si ya tenías un CSV de una versión anterior, puedes importarlo sin perder
+> nada:
+>
+> ```bash
+> python ingest.py --from-csv data/dataset_injuries.csv
+> ```
 
-El proyecto incluye un proceso de ingesta (`ingest.py`) que obtiene datos de una fuente externa simulada en formato JSON, valida los registros y actualiza el CSV local.
+El proyecto incluye un proceso de ingesta (`ingest.py`) que obtiene datos de una fuente externa simulada en formato JSON, valida los registros y publica el resultado en la base de datos.
 
 El proceso se divide en tres pasos:
 
 1. **Obtención de datos:** realiza una petición HTTP mediante `httpx`, con tiempos de espera configurados y control de errores HTTP.
 2. **Validación:** utiliza Pydantic para comprobar los campos obligatorios, los tipos de datos, las restricciones de valores y el formato de las fechas. También rechaza registros duplicados y respuestas vacías.
-3. **Actualización del CSV:** utiliza Pandas para generar el dataset y asignar identificadores. Los datos se escriben primero en un archivo temporal y, una vez completada la escritura, se sustituye el CSV original mediante `os.replace()`.
+3. **Publicación en SQLite:** reemplaza el contenido de la tabla dentro de una única transacción y reinicia los identificadores en 1.
 
-El proceso utiliza escritura atómica para evitar que el archivo original quede parcialmente escrito. Si falla la descarga o la validación, el CSV existente no se sobrescribe.
+La transacción hace que la publicación sea atómica: o entran todos los registros o no entra ninguno. Si falla la descarga o la validación, los datos anteriores quedan intactos.
 
 ### Ejecutar la ingesta
 
@@ -115,20 +123,20 @@ Se puede personalizar la URL de origen y la ruta del archivo de salida mediante 
 
 ```bash
 python ingest.py --url "https://ejemplo.com/injuries.json"
-python ingest.py --output "data/dataset_injuries.csv"
 ```
 
-También es posible especificar ambos argumentos:
+O importar un CSV local en lugar de llamar a la fuente externa:
 
 ```bash
-python ingest.py --url "https://ejemplo.com/injuries.json" --output "data/dataset_injuries.csv"
+python ingest.py --from-csv data/dataset_injuries.csv
 ```
 
-Si no se especifican argumentos, el script utiliza la fuente externa y la ruta de salida configuradas por defecto.
+Si no se especifican argumentos, el script utiliza la fuente externa por
+defecto. La ruta de la base de datos se controla con `INJURIES_DB`.
 
 Al finalizar, muestra el número de registros publicados y la ruta del archivo. Si ocurre un error, muestra un mensaje y termina con un código de salida distinto de cero.
 
-**Importante:** cada ejecución reemplaza el contenido completo del CSV; no añade solamente los registros nuevos. La fuente utilizada es simulada y la ingesta se ejecuta manualmente, salvo que se configure una tarea programada.
+**Importante:** cada ejecución reemplaza el contenido completo de la tabla; no añade solamente los registros nuevos. La fuente utilizada es simulada y la ingesta se ejecuta manualmente, salvo que se configure una tarea programada.
 
 ## 3. Ejecutar la API
 
@@ -138,12 +146,13 @@ Inicia el servidor local con:
 uvicorn app:app --reload
 ```
 
-La ruta del CSV y la del `.env` se resuelven a partir de `app.py`, no del
-directorio desde el que lances el comando, así que la API arranca igual desde
-cualquier carpeta. Para apuntar a otro dataset, define `INJURIES_CSV`:
+La ruta de la base de datos y la del `.env` se resuelven a partir del código,
+no del directorio desde el que lances el comando, así que la API arranca igual
+desde cualquier carpeta. Para apuntar a otra base de datos, define
+`INJURIES_DB`:
 
 ```bash
-INJURIES_CSV=/ruta/a/otro.csv uvicorn app:app
+INJURIES_DB=/ruta/a/otra.db uvicorn app:app
 ```
 
 La API estará disponible en:
@@ -163,10 +172,11 @@ La batería cubre los casos de éxito (`200`, `201`, `204`), los errores de
 validación (`422`), los recursos inexistentes (`404`) y las peticiones sin
 credencial o con una credencial incorrecta (`401`).
 
-Las pruebas **no tocan el dataset del grupo**: antes de importar la aplicación
-copian el CSV a un directorio temporal y apuntan ahí la variable
-`INJURIES_CSV`. Una de las pruebas comprueba justamente eso, que el archivo
-real queda byte a byte igual después de ejecutar escrituras.
+Las pruebas **no tocan los datos del grupo**: construyen su propia base de
+datos a partir de una semilla fija en un directorio temporal y apuntan ahí
+`INJURIES_DB`. Una de ellas comprueba justamente eso, que la base de datos
+real no se modifica. Como la semilla es fija, `pytest` funciona en un clon
+recién hecho sin haber ejecutado la ingesta.
 
 ## 5. Endpoints
 
@@ -253,28 +263,27 @@ curl -X POST "http://127.0.0.1:8000/injuries" \
 - Las operaciones de escritura requieren una API key válida.
 - La clave se configura mediante variables de entorno.
 - El archivo `.env` no debe subirse al repositorio.
-- Las peticiones de ingesta validan los datos antes de actualizar el CSV.
+- Las peticiones de ingesta validan los datos antes de publicarlos.
 
 ## 8. Limitaciones conocidas
 
 Se documentan de forma explícita en lugar de aparentar que no existen.
 
-- **El dataset vive en memoria.** `app.py` carga el CSV una sola vez al
-  arrancar. Las escrituras modifican esa copia y la persisten en disco, pero un
-  reinicio releé el archivo desde cero.
-- **Un solo proceso.** Con `--reload` o con varios workers de Uvicorn, cada
-  proceso mantiene su propio DataFrame y sus escrituras se pisan entre sí. Para
-  desplegar en AWS con más de una instancia hace falta almacenamiento
-  compartido (una base de datos u S3), no un CSV local.
-- **Sin control de concurrencia.** Dos peticiones de escritura simultáneas
-  pueden asignar el mismo `id`. La escritura del archivo sí es atómica
-  (`os.replace`), de modo que el CSV nunca queda a medias, pero eso no
-  serializa a los clientes.
+- **Un solo nodo.** SQLite es un archivo en disco local. Varios workers de
+  Uvicorn en la misma máquina lo comparten sin problema, pero dos instancias
+  en máquinas distintas no. Para desplegar en AWS con más de una instancia
+  hace falta una base de datos en red (RDS) o almacenamiento compartido.
+- **Escrituras serializadas.** SQLite admite un escritor a la vez. Con WAL los
+  lectores no se bloquean y `busy_timeout` hace que un escritor espere en vez
+  de fallar, lo que basta de sobra para este volumen, pero no es un servidor
+  de base de datos con escrituras concurrentes.
+- **Sin migraciones de esquema.** Si cambian las columnas hay que volver a
+  ejecutar la ingesta. No hay herramienta de migración.
 - **La fuente de datos es un mock.** `ingest.py` apunta a un gist con dos
   registros de ejemplo. Sirve para reproducir el arranque, no como dataset
   real: sustituir la URL por una fuente de verdad es trabajo pendiente.
-- **La ingesta reemplaza, no acumula.** Cada ejecución sobrescribe el CSV
-  completo, de modo que pierde las altas hechas por `POST`.
+- **La ingesta reemplaza, no acumula.** Cada ejecución sobrescribe la tabla
+  completa, de modo que pierde las altas hechas por `POST`.
 - **Autenticación de una sola clave.** Hay una única API key de administración,
   sin usuarios, roles ni caducidad. No debe incrustarse en un frontend ni
   viajar en una URL.
