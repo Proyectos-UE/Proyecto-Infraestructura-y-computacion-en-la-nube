@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import time
 from datetime import date
 from pathlib import Path
 
@@ -61,12 +62,22 @@ def validate(payload: list[dict]) -> list[dict]:
 
 
 def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
-    """Fetch and validate the complete JSON snapshot before publication."""
+    # Reintenta hasta tres veces si hay un fallo temporal.
+    for attempt in range(3):
+        try:
+            response = client.get(url)
+            response.raise_for_status()
+            return validate(response.json())
 
-    response = client.get(url)
-    response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (429, 503) or attempt == 2:
+                raise
 
-    return validate(response.json())
+        except httpx.TransportError:
+            if attempt == 2:
+                raise
+
+        time.sleep(2 ** attempt)
 
 
 def read_csv(path: Path) -> list[dict]:
