@@ -1,7 +1,20 @@
+
+import hashlib
+import json
+
 import httpx
 import pytest
 
-from ingest import fetch_all
+from ingest import fetch_all, save_raw, save_manifest
+
+
+# Utiliza una carpeta temporal para las pruebas.
+@pytest.fixture(autouse=True)
+def datos_temporales(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "ingest.db.database_file",
+        lambda: tmp_path / "injuries.db"
+    )
 
 
 def test_reintento_ingesta(monkeypatch):
@@ -30,10 +43,11 @@ def test_reintento_ingesta(monkeypatch):
         }])
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        records = fetch_all(client)
+        records, raw_path = fetch_all(client)
 
     assert len(calls) == 3
     assert len(records) == 1
+    assert raw_path.exists()
 
 
 def test_limite_reintentos(monkeypatch):
@@ -64,3 +78,33 @@ def test_error_sin_reintento():
             fetch_all(client)
 
     assert len(calls) == 1
+
+
+def test_guardar_datos_originales():
+    content = b'{"test": 1}'
+
+    path = save_raw(content, "json")
+
+    assert path.exists()
+    assert path.read_bytes() == content
+    assert path.stem == hashlib.sha256(content).hexdigest()
+    assert save_raw(content, "json") == path
+
+
+def test_manifiesto(tmp_path):
+    records = [{"player_name": "Jugador de prueba"}]
+    raw_path = save_raw(b'[{"player_name": "Jugador de prueba"}]', "json")
+    target = tmp_path / "injuries.db"
+
+    save_manifest("fuente de prueba", records, target, raw_path)
+
+    manifest = json.loads(
+        (tmp_path / "manifest.json").read_text(encoding="utf-8")
+    )
+
+    assert manifest["source"] == "fuente de prueba"
+    assert manifest["records"] == 1
+    assert manifest["raw_file"] == f"raw/{raw_path.name}"
+    assert manifest["sha256"] == raw_path.stem
+    assert manifest["database"] == "injuries.db"
+    assert manifest["status"] == "success"

@@ -2,8 +2,10 @@
 
 import argparse
 import csv
+import json
+import hashlib
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -60,14 +62,26 @@ def validate(payload: list[dict]) -> list[dict]:
 
     return normalized
 
+def save_raw(content, extension):
+    # Guarda una copia de los datos originales.
+    folder = db.database_file().parent / "raw"
+    folder.mkdir(parents=True, exist_ok=True)
 
-def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
+    checksum = hashlib.sha256(content).hexdigest()
+    path = folder / f"{checksum}.{extension}"
+    path.write_bytes(content)
+
+    return path
+def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> tuple[list[dict], Path]:
     # Reintenta hasta tres veces si hay un fallo temporal.
     for attempt in range(3):
         try:
             response = client.get(url)
             response.raise_for_status()
-            return validate(response.json())
+            records = validate(response.json())
+            raw_path = save_raw(response.content, "json")
+            return records, raw_path
+            
 
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code not in (429, 503) or attempt == 2:
@@ -80,7 +94,7 @@ def fetch_all(client: httpx.Client, url: str = MOCK_API_URL) -> list[dict]:
         time.sleep(2 ** attempt)
 
 
-def read_csv(path: Path) -> list[dict]:
+def read_csv(path: Path) -> tuple[list[dict], Path]:
     """Validate an existing CSV so local data survives the move to SQLite."""
 
     with path.open(encoding="utf-8", newline="") as handle:
@@ -91,9 +105,28 @@ def read_csv(path: Path) -> list[dict]:
     for row in rows:
         row.pop("id", None)
 
-    return validate(rows)
+    records = validate(rows)
+    raw_path = save_raw(path.read_bytes(), "csv")
+    return records, raw_path
 
+def save_manifest(origin, records, target, raw_path):
+    # Registra la procedencia de los datos publicados.
+    manifest = {
+        "source": str(origin),
+        "date": datetime.now(timezone.utc).isoformat(),
+        "records": len(records),
+        "raw_file": f"raw/{raw_path.name}",
+        "sha256": raw_path.stem,
+        "database": target.name,
+        "status": "success"
+    }
 
+    path = target.parent / "manifest.json"
+
+    path.write_text(
+        json.dumps(manifest, indent=4),
+        encoding="utf-8"
+    )
 def publish(records: list[dict]) -> Path:
     """Replace the table contents inside a single transaction."""
 
@@ -126,18 +159,19 @@ if __name__ == "__main__":
 
     try:
         if args.from_csv:
-            records = read_csv(args.from_csv)
+            records, raw_path = read_csv(args.from_csv)
             origin = args.from_csv
 
         else:
             with httpx.Client(
                 timeout=httpx.Timeout(10.0, connect=3.0)
             ) as client:
-                records = fetch_all(client, args.url)
+                records, raw_path = fetch_all(client, args.url)
 
             origin = args.url
 
         target = publish(records)
+        save_manifest(origin, records, target, raw_path)
 
         print(
             f"Published {len(records)} validated records "
