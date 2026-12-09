@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 import secrets
 
 import db
-
+import logging
+import time
+from fastapi import Request
 
 # LOAD ENVIRONMENT VARIABLES
 # The .env file is resolved from this file so the API behaves the same no
@@ -172,6 +174,38 @@ app = FastAPI(
     title="Football Injuries API",
     version="0.2.0"
 )
+logger = logging.getLogger("uvicorn.error")
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start_time = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+
+    except Exception:
+        logger.error(
+            "Error interno durante una peticion HTTP"
+        )
+        raise
+
+    duration = (time.perf_counter() - start_time) * 1000
+
+    route = request.scope.get("route")
+    path = getattr(route, "path", "unknown")
+
+    logger.log(
+        logging.WARNING if response.status_code >= 400 else logging.INFO,
+        "%s %s | status=%s | duration=%.2f ms",
+        request.method,
+        path,
+        response.status_code,
+        duration
+    )
+
+    return response
+
 
 
 # VERIFY THE DATABASE IS USABLE BEFORE SERVING ANY REQUEST
