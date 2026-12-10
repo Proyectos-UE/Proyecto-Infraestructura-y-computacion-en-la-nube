@@ -691,3 +691,33 @@ def test_top_injuries_ignore_case():
 
     assert len(matches) == 1
     assert matches[0]["count"] == 3
+
+def test_put_unauthorized():
+    response = client.put(
+        "/injuries/1",
+        json=injury_payload(club="Replaced FC")
+    )
+    assert response.status_code == 401
+
+
+def test_club_stats():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(club="Test Club FC"),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 201
+
+    response = client.get("/stats/club/Test Club FC")
+    assert response.status_code == 200
+    assert response.json()["total_injuries"] == 1
+
+
+def test_club_stats_not_found():
+    response = client.get("/stats/club/ClubInexistente")
+    assert response.status_code == 404
+
+
+def test_season_stats_not_found():
+    response = client.get("/stats/season/99/00")
+    assert response.status_code == 404
