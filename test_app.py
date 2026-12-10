@@ -649,3 +649,45 @@ def test_unhandled_error_is_logged_with_its_traceback(caplog):
     assert response.status_code == 500
     assert "GET /injuries" in caplog.text
     assert "RuntimeError: the database went away" in caplog.text
+
+def test_stats_ignore_injury_case():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(Injury="hamstring injury"),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 201
+
+    stats = client.get("/stats").json()
+    assert stats["most_common_injury"].lower() == "hamstring injury"
+
+
+def test_player_stats_ignore_case():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(player_name="pedri"),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 201
+
+    stats = client.get("/stats/player/Pedri").json()
+    assert stats["total_injuries"] == 2
+
+
+def test_top_injuries_ignore_case():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(Injury="hamstring injury"),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 201
+
+    injuries = client.get("/stats/injuries/top").json()
+
+    matches = [
+        item for item in injuries
+        if item["injury"].lower() == "hamstring injury"
+    ]
+
+    assert len(matches) == 1
+    assert matches[0]["count"] == 3

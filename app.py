@@ -380,7 +380,7 @@ def get_stats(connection: Connection):
 
     most_common = connection.execute(
         "SELECT injury FROM injuries "
-        "GROUP BY injury ORDER BY COUNT(*) DESC, MIN(id) LIMIT 1"
+        "GROUP BY injury COLLATE NOCASE ORDER BY COUNT(*) DESC, MIN(id) LIMIT 1"
     ).fetchone()
 
     return {
@@ -406,7 +406,7 @@ def grouped_stats(
         "        COALESCE(SUM(days), 0) AS total_days_lost, "
         "        COALESCE(SUM(games_missed), 0) AS total_games_missed "
         f"FROM injuries WHERE {column} = ? COLLATE NOCASE "
-        f"GROUP BY {column}",
+        f"GROUP BY {column} COLLATE NOCASE",
         (value,)
     ).fetchone()
 
@@ -470,7 +470,7 @@ def get_top_injuries(connection: Connection):
 
     rows = connection.execute(
         "SELECT injury, COUNT(*) AS count FROM injuries "
-        "GROUP BY injury ORDER BY count DESC, MIN(id) LIMIT 10"
+        "GROUP BY injury COLLATE NOCASE ORDER BY count DESC, MIN(id) LIMIT 10"
     ).fetchall()
 
     return [
