@@ -48,9 +48,13 @@ def verify_admin_api_key(
             detail="Invalid or missing API key"
         )
 
+    # The comparison runs on bytes because compare_digest rejects str
+    # arguments that are not ASCII: a key holding an accent or any other
+    # non-ASCII character would raise instead of being refused with a 401.
+
     if not secrets.compare_digest(
-        api_key,
-        ADMIN_API_KEY
+        api_key.encode("utf-8"),
+        ADMIN_API_KEY.encode("utf-8")
     ):
         raise HTTPException(
             status_code=401,
