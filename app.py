@@ -177,6 +177,22 @@ app = FastAPI(
 logger = logging.getLogger("uvicorn.error")
 
 
+def route_template(request: Request) -> str:
+    """Return the matched route pattern, never the requested URL.
+
+    Logging "/stats/player/{player_name}" instead of the URL keeps player
+    names out of the log files.
+    """
+
+    route = request.scope.get("route")
+
+    return getattr(route, "path", "unknown")
+
+
+def elapsed_milliseconds(start: float) -> float:
+    return (time.perf_counter() - start) * 1000
+
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = time.perf_counter()
@@ -185,23 +201,25 @@ async def log_requests(request: Request, call_next):
         response = await call_next(request)
 
     except Exception:
-        logger.error(
-            "Error interno durante una peticion HTTP"
+        # logger.exception records the traceback. Without it the entry says
+        # that something failed but not what, which leaves the only copy of
+        # the cause nowhere.
+
+        logger.exception(
+            "%s %s | unhandled exception | duration=%.2f ms",
+            request.method,
+            route_template(request),
+            elapsed_milliseconds(start_time)
         )
         raise
-
-    duration = (time.perf_counter() - start_time) * 1000
-
-    route = request.scope.get("route")
-    path = getattr(route, "path", "unknown")
 
     logger.log(
         logging.WARNING if response.status_code >= 400 else logging.INFO,
         "%s %s | status=%s | duration=%.2f ms",
         request.method,
-        path,
+        route_template(request),
         response.status_code,
-        duration
+        elapsed_milliseconds(start_time)
     )
 
     return response
