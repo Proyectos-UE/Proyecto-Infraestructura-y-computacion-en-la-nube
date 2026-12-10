@@ -111,7 +111,7 @@ def test_manifiesto(tmp_path):
     assert manifest["status"] == "success"
 
 def registro_valido():
-        return {
+    return {
         "Season": "23/24",
         "Injury": "Ankle Sprain",
         "Days": 14,
@@ -123,7 +123,7 @@ def registro_valido():
         "player_position": "Forward",
         "club": "Club de prueba",
         "league": "Liga de prueba"
-    }    
+    }
 
 
 def test_ingesta_elimina_espacios():

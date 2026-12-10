@@ -2,101 +2,87 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Football Injuries</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101c22">
+  <title>Football Injuries | Análisis de lesiones</title>
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/app.js"></script>
 </head>
 <body>
-  <header>
-    <div>
-      <small>ANÁLISIS DE DATOS · FÚTBOL</small>
-      <h1>Football Injuries</h1>
-      <p>Explora lesiones, estadísticas y estimaciones históricas.</p>
+  <a class="skip" href="#overview">Saltar al contenido</a>
+  <header class="topbar">
+    <div class="shell nav">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36"><path d="M4 20h8l4-10 5 17 4-7h7" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Football<span class="brand-accent"> Injuries</span><small>DATA &amp; PERFORMANCE</small></span></a>
+      <nav aria-label="Secciones principales"><a href="#overview">Resumen</a><a href="#explorer">Explorar</a><a href="#analysis">Análisis</a><a href="#predictor">Predicciones</a></nav>
+      <a class="api-link" href="/docs" target="_blank" rel="noopener">API / Swagger <span aria-hidden="true">↗</span></a>
     </div>
-    <a href="/docs">API / Swagger</a>
   </header>
-
-  <main>
-    <p class="notice">Proyecto académico. La muestra incluida es sintética; las estimaciones no tienen validez clínica.</p>
-
-    <section>
-      <h2>Resumen general</h2>
-      <div id="stats" class="metrics" aria-live="polite"></div>
-    </section>
-
-    <section>
-      <h2>Consultar lesiones</h2>
-      <form id="filters">
-        <label>Jugador<input name="player"></label>
-        <label>Club<input name="club"></label>
-        <label>Lesión<input name="injury"></label>
-        <label>Temporada<input name="season"></label>
-        <label>Liga<input name="league"></label>
-        <label>Posición<input name="position"></label>
-        <button>Buscar</button>
-      </form>
-      <p id="status" role="status"></p>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Jugador</th>
-              <th>Club</th>
-              <th>Lesión</th>
-              <th>Días</th>
-              <th>Partidos</th>
-            </tr>
-          </thead>
-          <tbody id="rows"></tbody>
-        </table>
+  <main class="shell" id="overview">
+    <section class="hero reveal" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="signal"></span> LABORATORIO DE ANÁLISIS DEPORTIVO</p>
+        <h1 id="page-title">El fútbol,<br><em>desde los datos.</em></h1>
+        <p>Explora historiales de lesiones, compara estadísticas y construye escenarios con un modelo de aprendizaje automático local.</p>
+        <div class="hero-actions"><a class="button primary" href="#explorer">Explorar registros <span aria-hidden="true">↗</span></a><a class="button secondary" href="#predictor">Probar el modelo</a></div>
       </div>
-      <div class="controls">
-        <button id="prev">Anterior</button>
-        <button id="next">Siguiente</button>
+      <div class="pitch" aria-hidden="true"><div class="pitch-lines"><i></i><i></i><i></i><span class="pitch-dot dot-a"></span><span class="pitch-dot dot-b"></span><span class="pitch-dot dot-c"></span><svg viewBox="0 0 280 185" preserveAspectRatio="none"><path d="M35 140 Q125 20 240 72" fill="none" stroke="#b9ff67" stroke-width="1.7" stroke-dasharray="5 7"/></svg></div><span class="pitch-label">HISTORICAL DATA / KNN</span><span class="pitch-coord">01 — 05 / MATCHED CASES</span></div>
+      <div class="dataset-banner" aria-live="polite"><span class="dataset-icon" aria-hidden="true">●</span><div><strong id="datasetLabel">Comprobando datos…</strong><small id="datasetInfo">Cargando procedencia.</small></div><span id="apiStatus" class="status-pill">Conectando</span></div>
+    </section>
+
+    <section class="section-block reveal" aria-labelledby="summary-title">
+      <div class="section-head"><div><span class="eyebrow">01 / VISIÓN GENERAL</span><h2 id="summary-title">El historial en cifras</h2></div><span class="muted">Todos los registros disponibles</span></div>
+      <div id="stats" class="metrics" aria-live="polite"><div class="metric skeleton"></div><div class="metric skeleton"></div><div class="metric skeleton"></div><div class="metric skeleton"></div></div>
+      <div class="chart-grid">
+        <article class="panel chart-panel"><div class="panel-title"><div><h3>Lesiones más frecuentes</h3><p>Top 10 por número de registros</p></div><span class="tag">FRECUENCIA</span></div><div id="top" class="bars" aria-live="polite">Cargando…</div></article>
+        <article class="panel chart-panel"><div class="panel-title"><div><h3>Lesiones por temporada</h3><p>Hasta 20 temporadas, no tasa de incidencia</p></div><span class="tag cyan">TEMPORADAS</span></div><div id="seasonsChart" class="bars seasons" aria-live="polite">Cargando…</div><p class="hint">Los recuentos dependen de la cobertura del conjunto de datos.</p></article>
       </div>
-      <p id="detail" aria-live="polite"></p>
     </section>
 
-    <section>
-      <h2>Estadísticas específicas</h2>
-      <form id="specific">
-        <label>Grupo
-          <select name="group">
-            <option value="player">Jugador</option>
-            <option value="club">Club</option>
-            <option value="season">Temporada</option>
-          </select>
-        </label>
-        <label>Nombre o temporada<input name="value" required></label>
-        <button>Consultar</button>
-      </form>
-      <pre id="specificResult" aria-live="polite"></pre>
-      <h3>Lesiones más frecuentes</h3>
-      <div id="top"></div>
+    <section class="section-block reveal" id="explorer" aria-labelledby="explorer-title">
+      <div class="section-head"><div><span class="eyebrow">02 / BASE DE DATOS</span><h2 id="explorer-title">Explorador de lesiones</h2></div><span class="muted">Búsqueda combinada · paginación</span></div>
+      <div class="panel explorer-panel">
+        <form id="filters" class="filter-grid">
+          <label>Jugador<input name="player" maxlength="160" placeholder="Nombre del jugador"></label>
+          <label>Club<input name="club" list="clubs" maxlength="160" placeholder="Todos los clubes"></label>
+          <label>Lesión<input name="injury" list="injuries" maxlength="160" placeholder="Todos los tipos"></label>
+          <label>Temporada<input name="season" list="seasons" maxlength="160" placeholder="Todas las temporadas"></label>
+          <label>Liga<input name="league" list="leagues" maxlength="160" placeholder="Todas las ligas"></label>
+          <label>Posición<input name="position" list="positions" maxlength="160" placeholder="Todas las posiciones"></label>
+          <div class="form-actions"><button class="primary" type="submit">Buscar registros</button><button type="reset" class="secondary">Limpiar</button></div>
+        </form>
+        <div class="table-toolbar"><p id="status" role="status">Cargando registros…</p><label class="inline-label">Filas<select id="pageSize" aria-label="Filas por página"><option>10</option><option>20</option><option>50</option><option>100</option></select></label></div>
+        <div class="scroll"><table><thead><tr><th>Jugador / ID</th><th>Club</th><th>Lesión</th><th>Temporada</th><th>Días</th><th>Partidos</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table></div>
+        <div class="controls"><button id="prev" class="secondary" disabled>← Anterior</button><span id="pageInfo" aria-live="polite">Página 1</span><button id="next" class="secondary" disabled>Siguiente →</button></div>
+      </div>
     </section>
 
-    <section>
-      <h2>Predicción de recuperación</h2>
-      <p>Modelo KNN: promedio de hasta cinco lesiones del mismo tipo en edades similares.</p>
-      <form id="predict">
-        <label>Tipo de lesión
-          <input name="injury" list="types" required>
-          <datalist id="types">
-            <option>Hamstring Injury</option>
-            <option>Ankle Sprain</option>
-            <option>Knock</option>
-            <option>Muscle Strain</option>
-          </datalist>
-        </label>
-        <label>Edad<input name="age" type="number" min="16" max="60" value="25" required></label>
-        <button>Estimar</button>
-      </form>
-      <div id="prediction" aria-live="polite"></div>
+    <section class="section-block reveal" id="analysis" aria-labelledby="analysis-title">
+      <div class="section-head"><div><span class="eyebrow">03 / COMPARAR HISTORIAL</span><h2 id="analysis-title">Análisis específico</h2></div><span class="muted">Consulta agregada por entidad</span></div>
+      <div class="panel analysis-panel">
+        <form id="specific"><label>Grupo<select name="group"><option value="player">Jugador</option><option value="club">Club</option><option value="season">Temporada</option></select></label><label>Nombre o temporada<input name="value" required maxlength="160" placeholder="Coincidencia exacta"></label><button class="primary" type="submit">Consultar</button></form>
+        <div id="specificResult" class="result-empty" aria-live="polite">Selecciona una entidad para ver su historial agregado.</div>
+      </div>
     </section>
+
+    <section class="section-block reveal" id="predictor" aria-labelledby="predict-title">
+      <div class="section-head"><div><span class="eyebrow">04 / MACHINE LEARNING</span><h2 id="predict-title">Simulador de escenarios</h2></div><span class="tag cyan">KNN · LOCAL</span></div>
+      <div class="prediction-grid">
+        <article class="panel prediction-input"><span class="step-label">ENTRADA / CARACTERÍSTICAS</span><h3>Configura un caso hipotético</h3><p class="muted">El modelo compara de 3 a 5 lesiones completadas del mismo tipo y edades próximas. La posición es opcional.</p>
+          <form id="predict">
+            <label>Tipo de lesión<input name="injury" list="injuries" required maxlength="160" placeholder="Selecciona un tipo existente"></label>
+            <div class="split"><label>Edad (años)<input name="age" type="number" min="16" max="60" value="25" required></label><label>Posición (opcional)<input name="position" list="positions" maxlength="160" placeholder="Cualquiera"></label></div>
+            <label>Fecha de inicio hipotética (opcional)<input name="start_date" type="date" min="1900-01-01" max="2100-12-31"></label>
+            <p class="hint">Si eliges fecha, solo se usan casos anteriores a ella y a hoy. La fecha proyectada es una suma de días, no un alta médica.</p>
+            <button type="submit" class="primary predict-button">Calcular escenario <span aria-hidden="true">↗</span></button>
+          </form>
+        </article>
+        <article class="panel prediction-output"><div class="panel-title"><div><span class="step-label">SALIDA / ESTIMACIÓN</span><h3>Resultados del modelo</h3></div><span class="status-pill neutral" id="modelStatus">Esperando</span></div><div id="prediction" aria-live="polite" class="result-empty prediction-empty"><div class="orbit" aria-hidden="true"><span></span><span></span><span></span><b>∿</b></div><p>Introduce una lesión y una edad para calcular los resultados.</p></div><p class="hint disclaimer">Uso académico: los datos históricos no permiten estimar el riesgo de sufrir una lesión ni determinar cuándo es seguro volver a jugar. No es consejo médico.</p></article>
+      </div>
+    </section>
+    <section class="method panel reveal" aria-labelledby="method-title"><div><span class="eyebrow">TRANSPARENCIA</span><h2 id="method-title">De los datos a la estimación</h2><p class="muted">Sin IA externa, sin GPU y sin enviar datos a otros servicios. El modelo no sustituye una valoración profesional.</p></div><div class="method-flow"><span><b>01</b> Filtrar tipo<br><small>y posición opcional</small></span><span><b>02</b> Buscar vecinos<br><small>por distancia de edad</small></span><span><b>03</b> Agregar<br><small>días y partidos</small></span></div></section>
   </main>
-
-  <footer>Football Injuries · Proyecto de infraestructura y computación en la nube</footer>
+  <datalist id="injuries"></datalist><datalist id="positions"></datalist><datalist id="clubs"></datalist><datalist id="seasons"></datalist><datalist id="leagues"></datalist>
+  <dialog id="detailDialog" aria-labelledby="detailTitle"><div class="panel-title"><h2 id="detailTitle">Detalle de lesión</h2><button class="secondary close-dialog" type="button" aria-label="Cerrar detalle">×</button></div><div id="detail" aria-live="polite"></div><div class="dialog-actions"><button class="primary" id="useScenario" disabled>Usar tipo, edad y posición</button></div></dialog>
+  <footer class="shell footer"><span>Football Injuries <span class="brand-accent">/</span> Proyecto académico de infraestructura y nube</span><a href="/docs">Contrato OpenAPI ↗</a></footer>
 </body>
 </html>

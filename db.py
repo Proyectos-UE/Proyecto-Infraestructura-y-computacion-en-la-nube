@@ -1,28 +1,34 @@
 """SQLite storage for the injuries dataset.
 
-This module is the only place that knows SQL. The API layer in app.py works
-with plain dictionaries whose keys are the ones published in the contract.
+Defines the schema, connection settings and transactional import operations.
+The API and prediction module issue their own parameterized read queries.
 """
 
 import os
 import sqlite3
+import hashlib
+import json
+from dotenv import dotenv_values
 from pathlib import Path
 
 
-# DATABASE LOCATION
-# Resolved from this file, not from the current working directory, so the API
-# behaves the same no matter which folder it is started from. Tests and
-# deployments point INJURIES_DB somewhere else.
+ROOT = Path(__file__).resolve().parent
+DEFAULT_DATABASE_FILE = ROOT / "data" / "injuries.db"  # Legacy/custom installations
+DEMO_DATABASE_FILE = ROOT / "data" / "demo" / "injuries.db"
+REAL_DATABASE_FILE = ROOT / "data" / "real" / "injuries.db"
+REAL_CSV = ROOT / "data" / "raw" / "lesiones_reales.csv"
+DEMO_CSV = ROOT / "sample" / "demo.csv"
 
-DEFAULT_DATABASE_FILE = Path(__file__).parent / "data" / "injuries.db"
+
+def resolve_path(value: str | Path) -> Path:
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else ROOT / path
 
 
 def database_file() -> Path:
-    """Return the database path, honouring INJURIES_DB when it is set."""
-
-    return Path(
-        os.getenv("INJURIES_DB", DEFAULT_DATABASE_FILE)
-    )
+    """Environment overrides .env; relative paths are relative to the project."""
+    value = os.getenv("INJURIES_DB") or dotenv_values(ROOT / ".env").get("INJURIES_DB")
+    return resolve_path(value) if value else DEFAULT_DATABASE_FILE
 
 
 # SCHEMA
@@ -45,12 +51,22 @@ CREATE TABLE IF NOT EXISTS injuries (
     league              TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS import_fingerprints (
+    signature TEXT PRIMARY KEY
+);
+
+CREATE TABLE IF NOT EXISTS import_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    manifest TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_injuries_player   ON injuries (player_name);
 CREATE INDEX IF NOT EXISTS idx_injuries_club     ON injuries (club);
 CREATE INDEX IF NOT EXISTS idx_injuries_season   ON injuries (season);
 CREATE INDEX IF NOT EXISTS idx_injuries_league   ON injuries (league);
 CREATE INDEX IF NOT EXISTS idx_injuries_injury   ON injuries (injury);
 CREATE INDEX IF NOT EXISTS idx_injuries_position ON injuries (player_position);
+CREATE INDEX IF NOT EXISTS idx_injuries_prediction ON injuries (injury COLLATE NOCASE, player_age);
 """
 
 COLUMN_TO_FIELD = {
@@ -171,6 +187,8 @@ def replace_all(connection: sqlite3.Connection, records: list[dict]) -> None:
 
     with connection:
         connection.execute("DELETE FROM injuries")
+        connection.execute("DELETE FROM import_fingerprints")
+        connection.execute("DELETE FROM import_state")
 
         # Restart the identifiers at 1, matching the previous CSV behaviour.
 
@@ -182,3 +200,59 @@ def replace_all(connection: sqlite3.Connection, records: list[dict]) -> None:
             f"INSERT INTO injuries ({columns}) VALUES ({placeholders})",
             rows
         )
+
+
+
+def fingerprint(record: dict) -> str:
+    """Identity of the exact source record, not a medical episode identifier."""
+    payload = {key: value for key, value in record.items() if key != "id"}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def read_manifest(connection: sqlite3.Connection) -> dict | None:
+    table = connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='import_state'").fetchone()
+    if table is None:  # Older databases have no recorded provenance.
+        return None
+    row = connection.execute("SELECT manifest FROM import_state WHERE id = 1").fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def import_records(connection: sqlite3.Connection, records: list[dict], manifest: dict,
+                   *, replace: bool = False) -> dict:
+    """Commit new rows and provenance together, preserving manual edits and IDs.
+
+    Without a stable upstream ID, only exact repeated source records are skipped.
+    An explicitly requested replacement is destructive and must be backed up first.
+    """
+    if not records:
+        raise ValueError("Refusing an empty import")
+    columns = ", ".join(WRITABLE_COLUMNS)
+    placeholders = ", ".join("?" for _ in WRITABLE_COLUMNS)
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = read_manifest(connection)
+        current = connection.execute("SELECT * FROM injuries").fetchall()
+        if not replace and current and (not previous or previous["dataset"] != manifest["dataset"]):
+            raise ValueError("Database has a different or unknown dataset. Select a separate database or use --replace with a backup.")
+        if not replace and previous and previous["dataset"] != manifest["dataset"]:
+            raise ValueError("Dataset mismatch; select a separate database")
+        if replace:
+            connection.execute("DELETE FROM injuries")
+            connection.execute("DELETE FROM import_fingerprints")
+            current = []
+        existing = {fingerprint(row_to_record(row)) for row in current}
+        inserted = 0
+        for record in records:
+            signature = fingerprint(record)
+            result = connection.execute("INSERT OR IGNORE INTO import_fingerprints VALUES (?)", (signature,))
+            if result.rowcount == 0 or signature in existing:
+                continue
+            values = record_to_columns(record)
+            connection.execute(f"INSERT INTO injuries ({columns}) VALUES ({placeholders})",
+                               [values[column] for column in WRITABLE_COLUMNS])
+            inserted += 1
+            existing.add(signature)
+        result = {**manifest, "inserted": inserted, "mode": "replace" if replace else "append"}
+        connection.execute("INSERT OR REPLACE INTO import_state VALUES (1, ?)",
+                           (json.dumps(result, ensure_ascii=False),))
+    return result

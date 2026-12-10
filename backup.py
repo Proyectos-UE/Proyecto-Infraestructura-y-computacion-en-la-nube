@@ -1,12 +1,13 @@
 import sqlite3
+from pathlib import Path
 from datetime import datetime
 from contextlib import closing
 
 import db
 
 
-def create_backup():
-    source = db.database_file()
+def create_backup(source: Path | None = None) -> Path:
+    source = source or db.database_file()
 
     if not source.is_file():
         raise FileNotFoundError(
