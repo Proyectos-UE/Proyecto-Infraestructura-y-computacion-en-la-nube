@@ -6,8 +6,9 @@ from typing import Annotated
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 import secrets
+from datetime import date
 
 import db
 import logging
@@ -100,13 +101,23 @@ class InjuryCreate(BaseModel):
         alias="Games missed",
         ge=0
     )
-    injury_from_parsed: str
-    injury_until_parsed: str
+    injury_from_parsed: date
+    injury_until_parsed: date
     player_name: str = Field(min_length=1)
     player_age: int = Field(ge=0)
     player_position: str = Field(min_length=1)
     club: str = Field(min_length=1)
     league: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_date_range(self):
+        if self.injury_until_parsed < self.injury_from_parsed:
+            raise ValueError(
+                "injury_until_parsed cannot be earlier than "
+                "injury_from_parsed"
+            )
+
+        return self
 
 
 # PYDANTIC MODEL FOR PARTIAL INJURY UPDATE (PATCH)
@@ -135,8 +146,8 @@ class InjuryUpdate(BaseModel):
         alias="Games missed",
         ge=0
     )
-    injury_from_parsed: str | None = None
-    injury_until_parsed: str | None = None
+    injury_from_parsed: date | None = None
+    injury_until_parsed: date | None = None
     player_name: str | None = Field(
         default=None,
         min_length=1
@@ -479,9 +490,13 @@ def create_injury(
 ):
     # The identifier is assigned by the database, so two simultaneous
     # requests cannot be handed the same one.
+    #
+    # The dump runs in JSON mode so the two dates reach SQLite as ISO
+    # strings, which is how the column is declared; sqlite3 has no adapter
+    # for a date object.
 
     values = db.record_to_columns(
-        injury.model_dump(by_alias=True)
+        injury.model_dump(by_alias=True, mode="json")
     )
 
     columns = ", ".join(db.WRITABLE_COLUMNS)
@@ -515,7 +530,7 @@ def replace_injury(
     fetch_injury_or_404(connection, id)
 
     values = db.record_to_columns(
-        injury.model_dump(by_alias=True)
+        injury.model_dump(by_alias=True, mode="json")
     )
 
     assignments = ", ".join(
@@ -547,11 +562,12 @@ def update_injury(
         verify_admin_api_key
     )
 ):
-    fetch_injury_or_404(connection, id)
+    current = fetch_injury_or_404(connection, id)
 
     updates = injury.model_dump(
         by_alias=True,
-        exclude_unset=True
+        exclude_unset=True,
+        mode="json"
     )
 
     if not updates:
@@ -570,6 +586,28 @@ def update_injury(
         raise HTTPException(
             status_code=422,
             detail=f"These fields cannot be set to null: {sorted(nulled)}"
+        )
+
+    # A partial update is validated against the record it produces, not
+    # against the body alone: moving only one of the two dates can still
+    # leave the stored range inverted. ISO dates compare correctly as text.
+
+    merged_from = updates.get(
+        "injury_from_parsed",
+        current["injury_from_parsed"]
+    )
+    merged_until = updates.get(
+        "injury_until_parsed",
+        current["injury_until_parsed"]
+    )
+
+    if merged_until < merged_from:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "injury_until_parsed cannot be earlier than "
+                "injury_from_parsed"
+            )
         )
 
     values = db.record_to_columns(updates)

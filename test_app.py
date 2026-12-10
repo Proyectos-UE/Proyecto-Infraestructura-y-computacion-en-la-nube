@@ -354,6 +354,97 @@ def test_create_injury_negative_days():
     assert response.status_code == 422
 
 
+# TEST THE TWO DATE FIELDS HOLD REAL DATES 422
+# ingest.py already validates them as dates, so the write endpoints must not
+# be a way to store something the ingestion would have refused.
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "patata",
+        "31/02/2023",
+        "2023-13-01",
+        ""
+    ]
+)
+def test_create_injury_rejects_an_invalid_date(value):
+    response = client.post(
+        "/injuries",
+        json=injury_payload(injury_from_parsed=value),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 422
+
+
+# TEST THE RANGE CANNOT END BEFORE IT STARTS 422
+
+def test_create_injury_rejects_an_inverted_range():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(
+            injury_from_parsed="2023-05-10",
+            injury_until_parsed="2023-01-01"
+        ),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 422
+
+
+def test_put_rejects_an_inverted_range():
+    response = client.put(
+        "/injuries/1",
+        json=injury_payload(
+            injury_from_parsed="2023-05-10",
+            injury_until_parsed="2023-01-01"
+        ),
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 422
+
+
+# TEST PATCH IS VALIDATED AGAINST THE RESULTING RECORD 422
+# The body alone looks valid: only the merged record shows the range is
+# inverted, because the stored start date is 2023-09-15.
+
+def test_patch_rejects_a_range_inverted_against_the_stored_record():
+    response = client.patch(
+        "/injuries/1",
+        json={"injury_until_parsed": "2000-01-01"},
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 422
+
+    unchanged = client.get("/injuries/1").json()
+    assert unchanged["injury_until_parsed"] == "2023-10-06"
+
+
+# TEST A VALID DATE CHANGE IS STILL ACCEPTED 200
+
+def test_patch_accepts_a_valid_date_change():
+    response = client.patch(
+        "/injuries/1",
+        json={"injury_until_parsed": "2023-10-20"},
+        headers=ADMIN_HEADERS
+    )
+    assert response.status_code == 200
+    assert response.json()["injury_until_parsed"] == "2023-10-20"
+
+
+# TEST DATES ARE STILL PUBLISHED AS ISO STRINGS
+
+def test_dates_are_published_as_iso_strings():
+    created = client.post(
+        "/injuries",
+        json=injury_payload(),
+        headers=ADMIN_HEADERS
+    ).json()
+
+    stored = client.get(f"/injuries/{created['id']}").json()
+
+    assert stored["injury_from_parsed"] == "2023-01-01"
+    assert stored["injury_until_parsed"] == "2023-01-06"
+
+
 # TEST PUT REQUIRES THE COMPLETE REPRESENTATION 422
 
 def test_put_rejects_partial_body():
