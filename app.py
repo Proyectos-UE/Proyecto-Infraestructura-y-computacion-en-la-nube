@@ -14,6 +14,9 @@ import db
 import logging
 import time
 from fastapi import Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from prediction import router as prediction_router
 
 # LOAD ENVIRONMENT VARIABLES
 # The .env file is resolved from this file so the API behaves the same no
@@ -189,6 +192,13 @@ app = FastAPI(
     title="Football Injuries API",
     version="0.2.0"
 )
+app.include_router(prediction_router)
+app.mount("/static", StaticFiles(directory="frontend"), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def read_index():
+    return FileResponse("frontend/index.html")
 logger = logging.getLogger("uvicorn.error")
 
 
