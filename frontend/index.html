@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Football Injuries</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <small>ANÁLISIS DE DATOS · FÚTBOL</small>
+      <h1>Football Injuries</h1>
+      <p>Explora lesiones, estadísticas y estimaciones históricas.</p>
+    </div>
+    <a href="/docs">API / Swagger</a>
+  </header>
+
+  <main>
+    <p class="notice">Proyecto académico. La muestra incluida es sintética; las estimaciones no tienen validez clínica.</p>
+
+    <section>
+      <h2>Resumen general</h2>
+      <div id="stats" class="metrics" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <h2>Consultar lesiones</h2>
+      <form id="filters">
+        <label>Jugador<input name="player"></label>
+        <label>Club<input name="club"></label>
+        <label>Lesión<input name="injury"></label>
+        <label>Temporada<input name="season"></label>
+        <label>Liga<input name="league"></label>
+        <label>Posición<input name="position"></label>
+        <button>Buscar</button>
+      </form>
+      <p id="status" role="status"></p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Jugador</th>
+              <th>Club</th>
+              <th>Lesión</th>
+              <th>Días</th>
+              <th>Partidos</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="controls">
+        <button id="prev">Anterior</button>
+        <button id="next">Siguiente</button>
+      </div>
+      <p id="detail" aria-live="polite"></p>
+    </section>
+
+    <section>
+      <h2>Estadísticas específicas</h2>
+      <form id="specific">
+        <label>Grupo
+          <select name="group">
+            <option value="player">Jugador</option>
+            <option value="club">Club</option>
+            <option value="season">Temporada</option>
+          </select>
+        </label>
+        <label>Nombre o temporada<input name="value" required></label>
+        <button>Consultar</button>
+      </form>
+      <pre id="specificResult" aria-live="polite"></pre>
+      <h3>Lesiones más frecuentes</h3>
+      <div id="top"></div>
+    </section>
+
+    <section>
+      <h2>Predicción de recuperación</h2>
+      <p>Modelo KNN: promedio de hasta cinco lesiones del mismo tipo en edades similares.</p>
+      <form id="predict">
+        <label>Tipo de lesión
+          <input name="injury" list="types" required>
+          <datalist id="types">
+            <option>Hamstring Injury</option>
+            <option>Ankle Sprain</option>
+            <option>Knock</option>
+            <option>Muscle Strain</option>
+          </datalist>
+        </label>
+        <label>Edad<input name="age" type="number" min="16" max="60" value="25" required></label>
+        <button>Estimar</button>
+      </form>
+      <div id="prediction" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer>Football Injuries · Proyecto de infraestructura y computación en la nube</footer>
+</body>
+</html>
