@@ -285,6 +285,21 @@ def test_create_injury_wrong_key():
     assert response.status_code == 401
 
 
+# TEST A NON-ASCII KEY IS REFUSED INSTEAD OF CRASHING
+# compare_digest raises on str arguments outside ASCII, so a key carrying an
+# accent used to surface as an unhandled error rather than a 401. The header
+# is sent as bytes because that is how it travels on the wire, and the server
+# decodes it as latin-1.
+
+def test_create_injury_non_ascii_key():
+    response = client.post(
+        "/injuries",
+        json=injury_payload(),
+        headers={b"api-key": "clavé-incorrecta".encode("latin-1")}
+    )
+    assert response.status_code == 401
+
+
 # TEST AUTHORIZED POST 201
 
 def test_create_injury_authorized():
