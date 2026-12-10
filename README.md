@@ -287,3 +287,47 @@ Se documentan de forma explícita en lugar de aparentar que no existen.
 - **Autenticación de una sola clave.** Hay una única API key de administración,
   sin usuarios, roles ni caducidad. No debe incrustarse en un frontend ni
   viajar en una URL.
+
+## 9. Copias de seguridad
+
+El proyecto incorpora un sistema de copias de seguridad de la base de datos SQLite mediante el archivo `backup.py`.
+
+Para generar una copia de seguridad:
+
+```bash
+python backup.py
+```
+
+Las copias se almacenan en `data/backups/` con un nombre que incluye la fecha y hora de creación.
+
+Este sistema permite conservar los datos originales antes de realizar modificaciones o nuevas ingestas. Las copias de seguridad no se suben al repositorio de GitHub.
+
+## 10. Mejoras de validación y calidad de datos
+
+Se han incorporado las siguientes mejoras al proceso de ingesta:
+
+- Eliminación de espacios innecesarios en los campos de texto.
+- Rechazo de campos de texto vacíos.
+- Validación de fechas incorrectas.
+- Pruebas automatizadas para comprobar estas validaciones.
+
+## 11. Resultados de las pruebas automatizadas
+
+Se ha ampliado la batería de pruebas para comprobar la ingesta, las copias de seguridad y los endpoints de la API.
+
+Resultados de la última ejecución:
+
+- 68 pruebas superadas.
+- 0 pruebas fallidas.
+- 2 advertencias de dependencias.
+
+Para ejecutar todas las pruebas:
+
+```bash
+python -m pytest -v
+```
+
+## 12. Documentación adicional
+
+- [Instalación del proyecto](docs/INSTALACION.md)
+- [Documentación de AWS](docs/AWS.md)
