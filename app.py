@@ -14,7 +14,8 @@ import db
 import logging
 import time
 from fastapi import Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from contextlib import closing
 from fastapi.staticfiles import StaticFiles
 from prediction import router as prediction_router
 
@@ -28,14 +29,12 @@ load_dotenv(
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
-if not ADMIN_API_KEY:
+if not ADMIN_API_KEY or ADMIN_API_KEY.strip().lower() in {"", "change-me", "change_me", "your-api-key"}:
     raise RuntimeError(
         "ADMIN_API_KEY is not configured. "
         "Copy .env.example to .env and set a value before starting the API."
     )
 
-
-# API KEY AUTHENTICATION
 
 api_key_header = APIKeyHeader(
     name="api-key",
@@ -68,11 +67,12 @@ def verify_admin_api_key(
     return True
 
 
-# DATABASE CONNECTION PER REQUEST
 # A connection is opened and closed for each request instead of keeping one
 # shared object, so concurrent requests do not share a cursor.
 
 def get_connection():
+    if not db.database_file().is_file():
+        raise HTTPException(503, "Database unavailable")
     connection = db.connect()
 
     try:
@@ -87,8 +87,6 @@ Connection = Annotated[
     Depends(get_connection)
 ]
 
-
-# PYDANTIC MODEL FOR INJURY CREATION
 
 class InjuryCreate(BaseModel):
     model_config = ConfigDict(
@@ -122,8 +120,6 @@ class InjuryCreate(BaseModel):
 
         return self
 
-
-# PYDANTIC MODEL FOR PARTIAL INJURY UPDATE (PATCH)
 
 class InjuryUpdate(BaseModel):
     model_config = ConfigDict(
@@ -173,8 +169,6 @@ class InjuryUpdate(BaseModel):
     )
 
 
-# PYDANTIC MODELS FOR API OUTPUT
-
 class InjuryRead(InjuryCreate):
     id: int
 
@@ -186,19 +180,19 @@ class InjuryPage(BaseModel):
     offset: int
 
 
-# API INSTANCE
-
 app = FastAPI(
     title="Football Injuries API",
-    version="0.2.0"
+    version="0.3.0"
 )
 app.include_router(prediction_router)
-app.mount("/static", StaticFiles(directory="frontend"), name="static")
+app.mount("/static", StaticFiles(directory=db.ROOT / "frontend"), name="static")
 
 
 @app.get("/", include_in_schema=False)
 def read_index():
-    return FileResponse("frontend/index.html")
+    return FileResponse(db.ROOT / "frontend" / "index.html")
+
+
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -250,9 +244,6 @@ async def log_requests(request: Request, call_next):
     return response
 
 
-
-# VERIFY THE DATABASE IS USABLE BEFORE SERVING ANY REQUEST
-
 def check_database() -> None:
     target = db.database_file()
 
@@ -276,14 +267,14 @@ def check_database() -> None:
                 "Run 'python ingest.py' to rebuild it."
             )
 
+        # Add the provenance tables/index to older databases without replacing rows.
+        db.initialize(connection)
     finally:
         connection.close()
 
 
 check_database()
 
-
-# HELPER TO FETCH ONE RECORD OR FAIL WITH 404
 
 def fetch_injury_or_404(
     connection: sqlite3.Connection,
@@ -303,14 +294,71 @@ def fetch_injury_or_404(
     return db.row_to_record(row)
 
 
-# ENDPOINT TO CHECK API STATUS
+@app.exception_handler(sqlite3.Error)
+async def database_error(request: Request, exc: sqlite3.Error):
+    logger.error("Database error: %s (%s)", type(exc).__name__, request.method)
+    return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+
 
 @app.get("/health")
 def health():
+    try:
+        target = db.database_file()
+        with closing(sqlite3.connect(target.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("SELECT id FROM injuries LIMIT 1").fetchone()
+    except sqlite3.Error:
+        raise HTTPException(503, "Database unavailable") from None
     return {"status": "ok"}
 
 
-# ENDPOINT TO GET INJURIES
+class DataMetadata(BaseModel):
+    dataset: str
+    total_records: int
+    last_ingestion: str | None
+    sha256: str | None
+    last_batch_records: int | None
+    last_inserted: int | None
+
+
+class Catalog(BaseModel):
+    injuries: list[str]
+    positions: list[str]
+    seasons: list[str]
+    clubs: list[str]
+    leagues: list[str]
+
+
+class SeasonCount(BaseModel):
+    season: str
+    count: int
+
+
+@app.get("/metadata", tags=["Data"], response_model=DataMetadata)
+def metadata(connection: Connection):
+    manifest = db.read_manifest(connection) or {}
+    total = connection.execute("SELECT COUNT(*) FROM injuries").fetchone()[0]
+    return {"dataset": manifest.get("dataset", "unknown"), "total_records": total,
+            "last_ingestion": manifest.get("date"), "sha256": manifest.get("sha256"),
+            "last_batch_records": manifest.get("records"), "last_inserted": manifest.get("inserted")}
+
+
+@app.get("/catalog", tags=["Data"], response_model=Catalog)
+def catalog(connection: Connection):
+    # A bounded catalogue for suggestions. Filters still accept any valid text.
+    fields = {"injuries": "injury", "positions": "player_position", "seasons": "season",
+              "clubs": "club", "leagues": "league"}
+    return {key: [row[0] for row in connection.execute(
+        f"SELECT {column} FROM injuries GROUP BY {column} COLLATE NOCASE "
+        f"ORDER BY COUNT(*) DESC, {column} COLLATE NOCASE LIMIT 500").fetchall()]
+        for key, column in fields.items()}
+
+
+@app.get("/stats/seasons", tags=["Statistics"], response_model=list[SeasonCount])
+def stats_seasons(connection: Connection):
+    rows = connection.execute("SELECT season, COUNT(*) AS count FROM injuries "
+                              "GROUP BY season COLLATE NOCASE ORDER BY MIN(injury_from_parsed) DESC, season DESC LIMIT 20").fetchall()
+    return [dict(row) for row in reversed(rows)]
+
 
 @app.get(
     "/injuries",
@@ -318,12 +366,12 @@ def health():
 )
 def get_injuries(
     connection: Connection,
-    player: str | None = None,
-    club: str | None = None,
-    injury: str | None = None,
-    season: str | None = None,
-    league: str | None = None,
-    position: str | None = None,
+    player: Annotated[str | None, Query(max_length=160)] = None,
+    club: Annotated[str | None, Query(max_length=160)] = None,
+    injury: Annotated[str | None, Query(max_length=160)] = None,
+    season: Annotated[str | None, Query(max_length=160)] = None,
+    league: Annotated[str | None, Query(max_length=160)] = None,
+    position: Annotated[str | None, Query(max_length=160)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20
 ):
@@ -353,8 +401,6 @@ def get_injuries(
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    # COUNT RESULTS BEFORE PAGINATION
-
     total = connection.execute(
         f"SELECT COUNT(*) FROM injuries{where}",
         parameters
@@ -373,8 +419,6 @@ def get_injuries(
     }
 
 
-# ENDPOINT TO GET GENERAL INJURY STATISTICS
-
 @app.get("/stats")
 def get_stats(connection: Connection):
 
@@ -385,8 +429,7 @@ def get_stats(connection: Connection):
         "FROM injuries"
     ).fetchone()
 
-    # On a tie the earliest record wins, which is the order the previous
-    # pandas implementation produced. MIN(id) keeps it deterministic.
+    # MIN(id) makes ties deterministic.
 
     most_common = connection.execute(
         "SELECT injury FROM injuries "
@@ -400,8 +443,6 @@ def get_stats(connection: Connection):
         "most_common_injury": most_common["injury"] if most_common else None
     }
 
-
-# AGGREGATION SHARED BY THE PLAYER, CLUB AND SEASON STATISTICS
 
 def grouped_stats(
     connection: sqlite3.Connection,
@@ -434,8 +475,6 @@ def grouped_stats(
     }
 
 
-# ENDPOINT TO GET PLAYER INJURY STATISTICS
-
 @app.get("/stats/player/{player_name}")
 def get_player_stats(player_name: str, connection: Connection):
     return grouped_stats(
@@ -446,8 +485,6 @@ def get_player_stats(player_name: str, connection: Connection):
         "Player not found"
     )
 
-
-# ENDPOINT TO GET CLUB INJURY STATISTICS
 
 @app.get("/stats/club/{club}")
 def get_club_stats(club: str, connection: Connection):
@@ -460,8 +497,6 @@ def get_club_stats(club: str, connection: Connection):
     )
 
 
-# ENDPOINT TO GET SEASON INJURY STATISTICS
-
 @app.get("/stats/season/{season:path}")
 def get_season_stats(season: str, connection: Connection):
     return grouped_stats(
@@ -472,8 +507,6 @@ def get_season_stats(season: str, connection: Connection):
         "Season not found"
     )
 
-
-# ENDPOINT TO GET TOP 10 MOST COMMON INJURIES
 
 @app.get("/stats/injuries/top")
 def get_top_injuries(connection: Connection):
@@ -492,8 +525,6 @@ def get_top_injuries(connection: Connection):
     ]
 
 
-# ENDPOINT TO GET INJURY BY ID
-
 @app.get(
     "/injuries/{id}",
     response_model=InjuryRead
@@ -501,8 +532,6 @@ def get_top_injuries(connection: Connection):
 def get_injury(id: int, connection: Connection):
     return fetch_injury_or_404(connection, id)
 
-
-# ENDPOINT TO CREATE A NEW INJURY
 
 @app.post(
     "/injuries",
@@ -512,6 +541,7 @@ def get_injury(id: int, connection: Connection):
 def create_injury(
     injury: InjuryCreate,
     connection: Connection,
+    response: Response,
     authenticated: bool = Depends(
         verify_admin_api_key
     )
@@ -536,10 +566,10 @@ def create_injury(
             [values[column] for column in db.WRITABLE_COLUMNS]
         )
 
-    return fetch_injury_or_404(connection, cursor.lastrowid)
+        response.headers["Location"] = f"/injuries/{cursor.lastrowid}"
+        return fetch_injury_or_404(connection, cursor.lastrowid)
 
 
-# ENDPOINT TO REPLACE AN EXISTING INJURY
 # PUT carries the complete representation: an omitted field is not "leave it
 # as it was", so the body is validated with the same model used to create.
 
@@ -555,8 +585,6 @@ def replace_injury(
         verify_admin_api_key
     )
 ):
-    fetch_injury_or_404(connection, id)
-
     values = db.record_to_columns(
         injury.model_dump(by_alias=True, mode="json")
     )
@@ -566,15 +594,15 @@ def replace_injury(
     )
 
     with connection:
-        connection.execute(
+        cursor = connection.execute(
             f"UPDATE injuries SET {assignments} WHERE id = ?",
             [*(values[column] for column in db.WRITABLE_COLUMNS), id]
         )
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Injury not found")
+        return fetch_injury_or_404(connection, id)
 
-    return fetch_injury_or_404(connection, id)
 
-
-# ENDPOINT TO MODIFY AN EXISTING INJURY
 # PATCH carries only the changes. A field that is absent keeps its value; an
 # explicit null is rejected, because the contract has no nullable fields.
 
@@ -590,70 +618,69 @@ def update_injury(
         verify_admin_api_key
     )
 ):
-    current = fetch_injury_or_404(connection, id)
-
-    updates = injury.model_dump(
-        by_alias=True,
-        exclude_unset=True,
-        mode="json"
-    )
-
-    if not updates:
-        raise HTTPException(
-            status_code=422,
-            detail="No fields to update"
-        )
-
-    nulled = [
-        field
-        for field, value in updates.items()
-        if value is None
-    ]
-
-    if nulled:
-        raise HTTPException(
-            status_code=422,
-            detail=f"These fields cannot be set to null: {sorted(nulled)}"
-        )
-
-    # A partial update is validated against the record it produces, not
-    # against the body alone: moving only one of the two dates can still
-    # leave the stored range inverted. ISO dates compare correctly as text.
-
-    merged_from = updates.get(
-        "injury_from_parsed",
-        current["injury_from_parsed"]
-    )
-    merged_until = updates.get(
-        "injury_until_parsed",
-        current["injury_until_parsed"]
-    )
-
-    if merged_until < merged_from:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "injury_until_parsed cannot be earlier than "
-                "injury_from_parsed"
-            )
-        )
-
-    values = db.record_to_columns(updates)
-
-    assignments = ", ".join(
-        f"{column} = ?" for column in values
-    )
-
+    # Serialize the read/validate/write sequence so concurrent PATCH requests cannot invert dates.
     with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        current = fetch_injury_or_404(connection, id)
+
+        updates = injury.model_dump(
+            by_alias=True,
+            exclude_unset=True,
+            mode="json"
+        )
+
+        if not updates:
+            raise HTTPException(
+                status_code=422,
+                detail="No fields to update"
+            )
+
+        nulled = [
+            field
+            for field, value in updates.items()
+            if value is None
+        ]
+
+        if nulled:
+            raise HTTPException(
+                status_code=422,
+                detail=f"These fields cannot be set to null: {sorted(nulled)}"
+            )
+
+        # A partial update is validated against the record it produces, not
+        # against the body alone: moving only one of the two dates can still
+        # leave the stored range inverted. ISO dates compare correctly as text.
+
+        merged_from = updates.get(
+            "injury_from_parsed",
+            current["injury_from_parsed"]
+        )
+        merged_until = updates.get(
+            "injury_until_parsed",
+            current["injury_until_parsed"]
+        )
+
+        if merged_until < merged_from:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "injury_until_parsed cannot be earlier than "
+                    "injury_from_parsed"
+                )
+            )
+
+        values = db.record_to_columns(updates)
+
+        assignments = ", ".join(
+            f"{column} = ?" for column in values
+        )
+
         connection.execute(
             f"UPDATE injuries SET {assignments} WHERE id = ?",
             [*values.values(), id]
         )
+        return fetch_injury_or_404(connection, id)
 
-    return fetch_injury_or_404(connection, id)
-
-
-# ENDPOINT TO DELETE AN INJURY
 
 @app.delete(
     "/injuries/{id}",
@@ -666,13 +693,10 @@ def delete_injury(
         verify_admin_api_key
     )
 ):
-    fetch_injury_or_404(connection, id)
-
     with connection:
-        connection.execute(
-            "DELETE FROM injuries WHERE id = ?",
-            (id,)
-        )
+        cursor = connection.execute("DELETE FROM injuries WHERE id = ?", (id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Injury not found")
 
     return Response(
         status_code=204

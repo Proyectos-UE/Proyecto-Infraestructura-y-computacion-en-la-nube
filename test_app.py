@@ -1,7 +1,4 @@
 import logging
-import os
-import tempfile
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,22 +6,9 @@ from fastapi.testclient import TestClient
 import db
 
 
-# TEST ISOLATION
-# The suite builds its own database from a fixed seed and points INJURIES_DB
-# at it before importing the application. It never reads or writes the
-# database the group works with, and it does not need ingest.py to have run.
-
+# conftest.py configures a temporary database before collection.
 REAL_DATABASE = db.DEFAULT_DATABASE_FILE
-
-TEST_DIR = Path(
-    tempfile.mkdtemp(prefix="injuries-tests-")
-)
-
-TEST_DATABASE = TEST_DIR / "injuries.db"
-
-os.environ["ADMIN_API_KEY"] = "test-secret"
-os.environ["INJURIES_DB"] = str(TEST_DATABASE)
-
+TEST_DATABASE = db.database_file()
 
 SEED = [
     {
@@ -82,7 +66,7 @@ def seed_database():
 
 seed_database()
 
-import app as app_module  # noqa: E402,F401
+import app as app_module  # noqa: E402
 from app import app  # noqa: E402
 
 
@@ -119,7 +103,6 @@ def restore_database():
     yield
 
 
-# TEST HEALTH ENDPOINT
 
 def test_health():
     response = client.get("/health")
@@ -127,7 +110,6 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
-# TEST THE SUITE NEVER TOUCHES THE REAL DATABASE
 
 def test_real_database_is_never_modified():
     before = (
@@ -151,7 +133,6 @@ def test_real_database_is_never_modified():
     assert before == after
 
 
-# TEST GET SUCCESS
 
 def test_get_injuries_success():
     response = client.get("/injuries?limit=2")
@@ -164,7 +145,6 @@ def test_get_injuries_success():
     assert len(body["items"]) == 2
 
 
-# TEST PAGINATION WALKS THE COLLECTION WITHOUT REPEATING
 
 def test_pagination_offset():
     first = client.get("/injuries?limit=2&offset=0").json()
@@ -175,7 +155,6 @@ def test_pagination_offset():
     assert second["total"] == len(SEED)
 
 
-# TEST A VALID FILTER WITH NO MATCHES IS AN EMPTY PAGE, NOT A 404
 
 def test_get_injuries_empty_result():
     response = client.get("/injuries?club=NoSuchClub")
@@ -184,7 +163,6 @@ def test_get_injuries_empty_result():
     assert response.json()["total"] == 0
 
 
-# TEST FILTERS ARE SUBSTRING AND CASE-INSENSITIVE
 
 def test_filter_is_case_insensitive_substring():
     response = client.get("/injuries?club=madrid")
@@ -195,7 +173,6 @@ def test_filter_is_case_insensitive_substring():
     assert items[0]["club"] == "Real Madrid"
 
 
-# TEST LIKE WILDCARDS IN USER INPUT ARE NOT TREATED AS WILDCARDS
 
 def test_filter_escapes_wildcards():
     response = client.get("/injuries?club=%25")
@@ -203,28 +180,24 @@ def test_filter_escapes_wildcards():
     assert response.json()["total"] == 0
 
 
-# TEST SEASON IS AN EXACT MATCH, NOT A SUBSTRING
 
 def test_season_filter_is_exact():
     assert client.get("/injuries?season=23/24").json()["total"] == 2
     assert client.get("/injuries?season=23").json()["total"] == 0
 
 
-# TEST COMBINING TWO FILTERS
 
 def test_combined_filters():
     response = client.get("/injuries?league=La Liga&season=23/24")
     assert response.json()["total"] == 1
 
 
-# TEST NOT FOUND 404
 
 def test_get_injury_not_found():
     response = client.get("/injuries/999999")
     assert response.status_code == 404
 
 
-# TEST DETAIL SUCCESS
 
 def test_get_injury_success():
     response = client.get("/injuries/1")
@@ -233,7 +206,6 @@ def test_get_injury_success():
     assert response.json()["player_name"] == "Kevin De Bruyne"
 
 
-# TEST THE PUBLISHED FIELD NAMES DID NOT CHANGE
 
 def test_contract_field_names():
     body = client.get("/injuries/1").json()
@@ -254,28 +226,24 @@ def test_contract_field_names():
     }
 
 
-# TEST MALFORMED ID 422
 
 def test_get_injury_malformed_id():
     response = client.get("/injuries/abc")
     assert response.status_code == 422
 
 
-# TEST VALIDATION ERROR 422
 
 def test_pagination_limit_error():
     response = client.get("/injuries?limit=500")
     assert response.status_code == 422
 
 
-# TEST UNAUTHORIZED POST 401
 
 def test_create_injury_unauthorized():
     response = client.post("/injuries", json=injury_payload())
     assert response.status_code == 401
 
 
-# TEST POST WITH A WRONG KEY 401
 
 def test_create_injury_wrong_key():
     response = client.post(
@@ -301,7 +269,6 @@ def test_create_injury_non_ascii_key():
     assert response.status_code == 401
 
 
-# TEST AUTHORIZED POST 201
 
 def test_create_injury_authorized():
     response = client.post(
@@ -310,6 +277,7 @@ def test_create_injury_authorized():
         headers=ADMIN_HEADERS
     )
     assert response.status_code == 201
+    assert response.headers["Location"] == f"/injuries/{response.json()['id']}"
 
     created = response.json()
     assert created["player_name"] == "Test"
@@ -319,7 +287,6 @@ def test_create_injury_authorized():
     assert detail.status_code == 200
 
 
-# TEST THE DATABASE ASSIGNS IDS THAT DO NOT COLLIDE AFTER A DELETE
 
 def test_ids_do_not_collide_after_delete():
     client.delete("/injuries/3", headers=ADMIN_HEADERS)
@@ -333,7 +300,6 @@ def test_ids_do_not_collide_after_delete():
     assert created["id"] == 4
 
 
-# TEST POST REJECTS UNKNOWN FIELDS 422
 
 def test_create_injury_extra_field():
     response = client.post(
@@ -344,7 +310,6 @@ def test_create_injury_extra_field():
     assert response.status_code == 422
 
 
-# TEST POST REJECTS A NEGATIVE NUMBER 422
 
 def test_create_injury_negative_days():
     response = client.post(
@@ -377,7 +342,6 @@ def test_create_injury_rejects_an_invalid_date(value):
     assert response.status_code == 422
 
 
-# TEST THE RANGE CANNOT END BEFORE IT STARTS 422
 
 def test_create_injury_rejects_an_inverted_range():
     response = client.post(
@@ -419,7 +383,6 @@ def test_patch_rejects_a_range_inverted_against_the_stored_record():
     assert unchanged["injury_until_parsed"] == "2023-10-06"
 
 
-# TEST A VALID DATE CHANGE IS STILL ACCEPTED 200
 
 def test_patch_accepts_a_valid_date_change():
     response = client.patch(
@@ -431,7 +394,6 @@ def test_patch_accepts_a_valid_date_change():
     assert response.json()["injury_until_parsed"] == "2023-10-20"
 
 
-# TEST DATES ARE STILL PUBLISHED AS ISO STRINGS
 
 def test_dates_are_published_as_iso_strings():
     created = client.post(
@@ -446,7 +408,6 @@ def test_dates_are_published_as_iso_strings():
     assert stored["injury_until_parsed"] == "2023-01-06"
 
 
-# TEST PUT REQUIRES THE COMPLETE REPRESENTATION 422
 
 def test_put_rejects_partial_body():
     response = client.put(
@@ -457,7 +418,6 @@ def test_put_rejects_partial_body():
     assert response.status_code == 422
 
 
-# TEST PUT REPLACES THE RECORD 200
 
 def test_put_replaces_record():
     response = client.put(
@@ -471,7 +431,6 @@ def test_put_replaces_record():
     assert response.json()["id"] == 1
 
 
-# TEST PUT ON A MISSING RECORD 404
 
 def test_put_not_found():
     response = client.put(
@@ -482,7 +441,6 @@ def test_put_not_found():
     assert response.status_code == 404
 
 
-# TEST PATCH APPLIES ONLY THE FIELDS SENT 200
 
 def test_patch_updates_single_field():
     before = client.get("/injuries/1").json()
@@ -500,7 +458,6 @@ def test_patch_updates_single_field():
     assert after["Days"] == before["Days"]
 
 
-# TEST PATCH REJECTS AN EXPLICIT NULL 422
 
 def test_patch_rejects_explicit_null():
     response = client.patch(
@@ -511,7 +468,6 @@ def test_patch_rejects_explicit_null():
     assert response.status_code == 422
 
 
-# TEST PATCH WITH AN EMPTY BODY 422
 
 def test_patch_empty_body():
     response = client.patch(
@@ -522,7 +478,6 @@ def test_patch_empty_body():
     assert response.status_code == 422
 
 
-# TEST PATCH WITHOUT CREDENTIALS 401
 
 def test_patch_unauthorized():
     response = client.patch(
@@ -532,7 +487,6 @@ def test_patch_unauthorized():
     assert response.status_code == 401
 
 
-# TEST PATCH ON A MISSING RECORD 404
 
 def test_patch_not_found():
     response = client.patch(
@@ -543,7 +497,6 @@ def test_patch_not_found():
     assert response.status_code == 404
 
 
-# TEST DELETE RETURNS 204 WITHOUT A BODY
 
 def test_delete_injury():
     response = client.delete(
@@ -556,14 +509,12 @@ def test_delete_injury():
     assert client.get("/injuries/1").status_code == 404
 
 
-# TEST DELETE WITHOUT CREDENTIALS 401
 
 def test_delete_unauthorized():
     response = client.delete("/injuries/1")
     assert response.status_code == 401
 
 
-# TEST DELETE ON A MISSING RECORD 404
 
 def test_delete_not_found():
     response = client.delete(
@@ -573,7 +524,6 @@ def test_delete_not_found():
     assert response.status_code == 404
 
 
-# TEST GENERAL STATISTICS
 
 def test_stats():
     response = client.get("/stats")
@@ -586,7 +536,6 @@ def test_stats():
     assert body["most_common_injury"] == "Hamstring Injury"
 
 
-# TEST STATISTICS FOR ONE PLAYER
 
 def test_player_stats():
     response = client.get("/stats/player/Kevin De Bruyne")
@@ -594,14 +543,12 @@ def test_player_stats():
     assert response.json()["total_days_lost"] == 21
 
 
-# TEST STATISTICS FOR A MISSING PLAYER 404
 
 def test_player_stats_not_found():
     response = client.get("/stats/player/Nobody")
     assert response.status_code == 404
 
 
-# TEST STATISTICS FOR A SEASON CONTAINING A SLASH
 
 def test_season_stats():
     response = client.get("/stats/season/23/24")
@@ -609,7 +556,6 @@ def test_season_stats():
     assert response.json()["total_injuries"] == 2
 
 
-# TEST TOP INJURIES
 
 def test_top_injuries():
     response = client.get("/stats/injuries/top")
@@ -630,7 +576,6 @@ def test_request_log_uses_the_route_template(caplog):
     assert "Pedri" not in caplog.text
 
 
-# TEST AN UNHANDLED ERROR IS LOGGED WITH ITS TRACEBACK
 
 def test_unhandled_error_is_logged_with_its_traceback(caplog):
     def broken_connection():
