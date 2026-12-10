@@ -238,7 +238,7 @@ de `GET /injuries` limita cada respuesta a 100 registros como máximo, de modo
 que ninguna consulta puede devolver la tabla entera.
 
 **Escritura de administración.** Igual hasta la tarea, que valida la cabecera
-`X-API-Key` contra el secreto leído de Secrets Manager con comparación en
+`api-key` contra el secreto leído de Secrets Manager con comparación en
 tiempo constante, como ya hace `verify_admin_api_key()`. Sin clave responde
 401 y la operación no llega a la base de datos.
 
