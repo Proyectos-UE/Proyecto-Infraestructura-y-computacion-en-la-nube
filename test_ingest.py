@@ -5,7 +5,8 @@ import json
 import httpx
 import pytest
 
-from ingest import fetch_all, save_raw, save_manifest
+from ingest import fetch_all, save_raw, save_manifest, validate
+from pydantic import ValidationError
 
 
 # Utiliza una carpeta temporal para las pruebas.
@@ -108,3 +109,45 @@ def test_manifiesto(tmp_path):
     assert manifest["sha256"] == raw_path.stem
     assert manifest["database"] == "injuries.db"
     assert manifest["status"] == "success"
+
+def registro_valido():
+        return {
+        "Season": "23/24",
+        "Injury": "Ankle Sprain",
+        "Days": 14,
+        "Games missed": 2,
+        "injury_from_parsed": "2023-11-01",
+        "injury_until_parsed": "2023-11-15",
+        "player_name": "Jugador de prueba",
+        "player_age": 23,
+        "player_position": "Forward",
+        "club": "Club de prueba",
+        "league": "Liga de prueba"
+    }    
+
+
+def test_ingesta_elimina_espacios():
+    registro = registro_valido()
+    registro["player_name"] = "  Pedri  "
+    registro["club"] = "  Barcelona  "
+
+    records = validate([registro])
+
+    assert records[0]["player_name"] == "Pedri"
+    assert records[0]["club"] == "Barcelona"
+
+
+def test_ingesta_rechaza_fechas_invalidas():
+    registro = registro_valido()
+    registro["injury_until_parsed"] = "2023-10-01"
+
+    with pytest.raises(ValidationError):
+        validate([registro])
+
+
+def test_ingesta_rechaza_textos_vacios():
+    registro = registro_valido()
+    registro["player_name"] = "   "
+
+    with pytest.raises(ValidationError):
+        validate([registro])
