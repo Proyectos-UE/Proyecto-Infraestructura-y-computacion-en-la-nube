@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -616,3 +617,35 @@ def test_top_injuries():
 
     body = response.json()
     assert body[0] == {"injury": "Hamstring Injury", "count": 2}
+
+
+# TEST THE REQUEST LOG CARRIES THE ROUTE AND NOT THE URL
+# The template keeps player names out of the log files.
+
+def test_request_log_uses_the_route_template(caplog):
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        client.get("/stats/player/Pedri")
+
+    assert "GET /stats/player/{player_name}" in caplog.text
+    assert "Pedri" not in caplog.text
+
+
+# TEST AN UNHANDLED ERROR IS LOGGED WITH ITS TRACEBACK
+
+def test_unhandled_error_is_logged_with_its_traceback(caplog):
+    def broken_connection():
+        raise RuntimeError("the database went away")
+
+    app.dependency_overrides[app_module.get_connection] = broken_connection
+    failing_client = TestClient(app, raise_server_exceptions=False)
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
+            response = failing_client.get("/injuries")
+
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    assert "GET /injuries" in caplog.text
+    assert "RuntimeError: the database went away" in caplog.text
