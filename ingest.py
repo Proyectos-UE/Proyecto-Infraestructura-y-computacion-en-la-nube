@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 import db
 
@@ -24,7 +24,10 @@ MOCK_API_URL = (
 class SourceInjury(BaseModel):
     """Validated schema for one injury record from the external source."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+    extra="forbid",
+    str_strip_whitespace=True
+)
 
     Season: str = Field(min_length=1)
     Injury: str = Field(min_length=1)
@@ -37,6 +40,16 @@ class SourceInjury(BaseModel):
     player_position: str = Field(min_length=1)
     club: str = Field(min_length=1)
     league: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_date_range(self):
+        if self.injury_until_parsed < self.injury_from_parsed:
+            raise ValueError(
+                "injury_until_parsed cannot be earlier than "
+                "injury_from_parsed"
+            )
+
+        return self
 
 
 def validate(payload: list[dict]) -> list[dict]:
