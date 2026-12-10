@@ -1,0 +1,121 @@
+Season,Injury,Days,Games missed,injury_from_parsed,injury_until_parsed,player_name,player_age,player_position,club,league
+23/24,Hamstring Injury,14,2,2023-08-01,2023-08-15,Jugador ficticio 01,21,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,12,1,2023-08-04,2023-08-16,Jugador ficticio 02,26,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,3,0,2023-08-07,2023-08-10,Jugador ficticio 03,25,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,15,2,2023-08-10,2023-08-25,Jugador ficticio 04,21,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,20,2,2023-08-13,2023-09-02,Jugador ficticio 05,35,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,18,2,2023-08-16,2023-09-03,Jugador ficticio 06,36,Defender,Club Este,Liga ficticia
+23/24,Knock,2,0,2023-08-19,2023-08-21,Jugador ficticio 07,19,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,8,1,2023-08-22,2023-08-30,Jugador ficticio 08,20,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,24,3,2023-08-25,2023-09-18,Jugador ficticio 09,25,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,14,2,2023-08-28,2023-09-11,Jugador ficticio 10,18,Forward,Club Norte,Liga ficticia
+23/24,Knock,10,1,2023-08-31,2023-09-10,Jugador ficticio 11,24,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,16,2,2023-09-03,2023-09-19,Jugador ficticio 12,35,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,23,3,2023-09-06,2023-09-29,Jugador ficticio 13,25,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,16,2,2023-09-09,2023-09-25,Jugador ficticio 14,36,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,2,0,2023-09-12,2023-09-14,Jugador ficticio 15,18,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,14,2,2023-09-15,2023-09-29,Jugador ficticio 16,31,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,18,2,2023-09-18,2023-10-06,Jugador ficticio 17,26,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,13,1,2023-09-21,2023-10-04,Jugador ficticio 18,24,Defender,Club Este,Liga ficticia
+23/24,Knock,2,0,2023-09-24,2023-09-26,Jugador ficticio 19,21,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,9,1,2023-09-27,2023-10-06,Jugador ficticio 20,30,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,22,3,2023-09-30,2023-10-22,Jugador ficticio 21,29,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,9,1,2023-10-03,2023-10-12,Jugador ficticio 22,26,Forward,Club Norte,Liga ficticia
+23/24,Knock,11,1,2023-10-06,2023-10-17,Jugador ficticio 23,32,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,11,1,2023-10-09,2023-10-20,Jugador ficticio 24,21,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,22,3,2023-10-12,2023-11-03,Jugador ficticio 01,20,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,19,2,2023-10-15,2023-11-03,Jugador ficticio 02,27,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,11,1,2023-10-18,2023-10-29,Jugador ficticio 03,29,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,7,1,2023-10-21,2023-10-28,Jugador ficticio 04,24,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,24,3,2023-10-24,2023-11-17,Jugador ficticio 05,19,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,13,1,2023-10-27,2023-11-09,Jugador ficticio 06,25,Defender,Club Este,Liga ficticia
+23/24,Knock,2,0,2023-10-30,2023-11-01,Jugador ficticio 07,20,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,11,1,2023-11-02,2023-11-13,Jugador ficticio 08,21,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,23,3,2023-11-05,2023-11-28,Jugador ficticio 09,26,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,12,1,2023-11-08,2023-11-20,Jugador ficticio 10,29,Forward,Club Norte,Liga ficticia
+23/24,Knock,7,1,2023-11-11,2023-11-18,Jugador ficticio 11,29,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,16,2,2023-11-14,2023-11-30,Jugador ficticio 12,24,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,26,3,2023-11-17,2023-12-13,Jugador ficticio 13,26,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,16,2,2023-11-20,2023-12-06,Jugador ficticio 14,20,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,8,1,2023-11-23,2023-12-01,Jugador ficticio 15,23,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,9,1,2023-11-26,2023-12-05,Jugador ficticio 16,25,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,24,3,2023-11-29,2023-12-23,Jugador ficticio 17,32,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,19,2,2023-12-02,2023-12-21,Jugador ficticio 18,26,Defender,Club Este,Liga ficticia
+23/24,Knock,7,1,2023-12-05,2023-12-12,Jugador ficticio 19,35,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,8,1,2023-12-08,2023-12-16,Jugador ficticio 20,28,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,16,2,2023-12-11,2023-12-27,Jugador ficticio 21,25,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,16,2,2023-12-14,2023-12-30,Jugador ficticio 22,28,Forward,Club Norte,Liga ficticia
+23/24,Knock,2,0,2023-12-17,2023-12-19,Jugador ficticio 23,26,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,15,2,2023-12-20,2024-01-04,Jugador ficticio 24,24,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,20,2,2023-12-23,2024-01-12,Jugador ficticio 01,28,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,17,2,2023-12-26,2024-01-12,Jugador ficticio 02,33,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,5,0,2023-12-29,2024-01-03,Jugador ficticio 03,32,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,9,1,2024-01-01,2024-01-10,Jugador ficticio 04,26,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,24,3,2024-01-04,2024-01-28,Jugador ficticio 05,25,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,16,2,2024-01-07,2024-01-23,Jugador ficticio 06,35,Defender,Club Este,Liga ficticia
+23/24,Knock,10,1,2024-01-10,2024-01-20,Jugador ficticio 07,36,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,16,2,2024-01-13,2024-01-29,Jugador ficticio 08,36,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,20,2,2024-01-16,2024-02-05,Jugador ficticio 09,29,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,16,2,2024-01-19,2024-02-04,Jugador ficticio 10,22,Forward,Club Norte,Liga ficticia
+23/24,Knock,4,0,2024-01-22,2024-01-26,Jugador ficticio 11,33,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,6,0,2024-01-25,2024-01-31,Jugador ficticio 12,19,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,25,3,2024-01-28,2024-02-22,Jugador ficticio 13,22,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,18,2,2024-01-31,2024-02-18,Jugador ficticio 14,23,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,12,1,2024-02-03,2024-02-15,Jugador ficticio 15,31,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,11,1,2024-02-06,2024-02-17,Jugador ficticio 16,20,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,26,3,2024-02-09,2024-03-06,Jugador ficticio 17,30,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,19,2,2024-02-12,2024-03-02,Jugador ficticio 18,32,Defender,Club Este,Liga ficticia
+23/24,Knock,9,1,2024-02-15,2024-02-24,Jugador ficticio 19,26,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,14,2,2024-02-18,2024-03-03,Jugador ficticio 20,18,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,24,3,2024-02-21,2024-03-16,Jugador ficticio 21,21,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,16,2,2024-02-24,2024-03-11,Jugador ficticio 22,35,Forward,Club Norte,Liga ficticia
+23/24,Knock,3,0,2024-02-27,2024-03-01,Jugador ficticio 23,28,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,13,1,2024-03-01,2024-03-14,Jugador ficticio 24,27,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,22,3,2024-03-04,2024-03-26,Jugador ficticio 01,23,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,10,1,2024-03-07,2024-03-17,Jugador ficticio 02,18,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,6,0,2024-03-10,2024-03-16,Jugador ficticio 03,34,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,11,1,2024-03-13,2024-03-24,Jugador ficticio 04,34,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,26,3,2024-03-16,2024-04-11,Jugador ficticio 05,27,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,21,3,2024-03-19,2024-04-09,Jugador ficticio 06,34,Defender,Club Este,Liga ficticia
+23/24,Knock,2,0,2024-03-22,2024-03-24,Jugador ficticio 07,24,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,10,1,2024-03-25,2024-04-04,Jugador ficticio 08,29,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,27,3,2024-03-28,2024-04-24,Jugador ficticio 09,35,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,15,2,2024-03-31,2024-04-15,Jugador ficticio 10,18,Forward,Club Norte,Liga ficticia
+23/24,Knock,9,1,2024-04-03,2024-04-12,Jugador ficticio 11,28,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,5,0,2024-04-06,2024-04-11,Jugador ficticio 12,18,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,21,3,2024-04-09,2024-04-30,Jugador ficticio 13,29,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,9,1,2024-04-12,2024-04-21,Jugador ficticio 14,25,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,10,1,2024-04-15,2024-04-25,Jugador ficticio 15,25,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,6,0,2024-04-18,2024-04-24,Jugador ficticio 16,20,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,19,2,2024-04-21,2024-05-10,Jugador ficticio 17,33,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,14,2,2024-04-24,2024-05-08,Jugador ficticio 18,35,Defender,Club Este,Liga ficticia
+23/24,Knock,10,1,2024-04-27,2024-05-07,Jugador ficticio 19,22,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,17,2,2024-04-30,2024-05-17,Jugador ficticio 20,33,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,19,2,2024-05-03,2024-05-22,Jugador ficticio 21,23,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,21,3,2024-05-06,2024-05-27,Jugador ficticio 22,34,Forward,Club Norte,Liga ficticia
+23/24,Knock,6,0,2024-05-09,2024-05-15,Jugador ficticio 23,31,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,13,1,2024-05-12,2024-05-25,Jugador ficticio 24,35,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,22,3,2024-05-15,2024-06-06,Jugador ficticio 01,27,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,17,2,2024-05-18,2024-06-04,Jugador ficticio 02,29,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,11,1,2024-05-21,2024-06-01,Jugador ficticio 03,34,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,8,1,2024-05-24,2024-06-01,Jugador ficticio 04,21,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,17,2,2024-05-27,2024-06-13,Jugador ficticio 05,25,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,10,1,2024-05-30,2024-06-09,Jugador ficticio 06,28,Defender,Club Este,Liga ficticia
+23/24,Knock,12,1,2024-06-02,2024-06-14,Jugador ficticio 07,36,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,16,2,2024-06-05,2024-06-21,Jugador ficticio 08,25,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,16,2,2024-06-08,2024-06-24,Jugador ficticio 09,25,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,17,2,2024-06-11,2024-06-28,Jugador ficticio 10,20,Forward,Club Norte,Liga ficticia
+23/24,Knock,2,0,2024-06-14,2024-06-16,Jugador ficticio 11,19,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,5,0,2024-06-17,2024-06-22,Jugador ficticio 12,20,Defender,Club Este,Liga ficticia
+23/24,Hamstring Injury,18,2,2024-06-20,2024-07-08,Jugador ficticio 13,28,Forward,Club Norte,Liga ficticia
+23/24,Ankle Sprain,15,2,2024-06-23,2024-07-08,Jugador ficticio 14,34,Midfielder,Club Sur,Liga ficticia
+23/24,Knock,11,1,2024-06-26,2024-07-07,Jugador ficticio 15,26,Defender,Club Este,Liga ficticia
+23/24,Muscle Strain,12,1,2024-06-29,2024-07-11,Jugador ficticio 16,33,Forward,Club Norte,Liga ficticia
+23/24,Hamstring Injury,21,3,2024-07-02,2024-07-23,Jugador ficticio 17,35,Midfielder,Club Sur,Liga ficticia
+23/24,Ankle Sprain,21,3,2024-07-05,2024-07-26,Jugador ficticio 18,36,Defender,Club Este,Liga ficticia
+23/24,Knock,6,0,2024-07-08,2024-07-14,Jugador ficticio 19,33,Forward,Club Norte,Liga ficticia
+23/24,Muscle Strain,15,2,2024-07-11,2024-07-26,Jugador ficticio 20,33,Midfielder,Club Sur,Liga ficticia
+23/24,Hamstring Injury,16,2,2024-07-14,2024-07-30,Jugador ficticio 21,24,Defender,Club Este,Liga ficticia
+23/24,Ankle Sprain,17,2,2024-07-17,2024-08-03,Jugador ficticio 22,21,Forward,Club Norte,Liga ficticia
+23/24,Knock,8,1,2024-07-20,2024-07-28,Jugador ficticio 23,31,Midfielder,Club Sur,Liga ficticia
+23/24,Muscle Strain,15,2,2024-07-23,2024-08-07,Jugador ficticio 24,31,Defender,Club Este,Liga ficticia
